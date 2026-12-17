@@ -1,0 +1,319 @@
+# AI Prompt and Use Record
+
+This record documents every engineering activity where AI assisted this
+submission: the prompt used, a summary of the AI response, whether each
+suggestion was accepted, edited, or rejected, and how the resulting work was
+verified. No credentials, secrets, or sensitive data were included in any
+prompt.
+
+**Disclosure:** the production code, tests, and documentation in this package
+were written by an AI agent (OpenCode session) in this working directory. The
+candidate directed the work, approved the plan, supplied review feedback, and
+the executed test suites below are the verification evidence. AI output was
+not treated as verification on its own.
+
+---
+
+## Activity 1 — Task decomposition and design planning
+
+**Prompt (condensed from the assessment brief):** implement enrollment,
+dropping, and FIFO waitlist promotion for one course offering; a learner may
+enroll only once; when full, eligible learners join the waitlist; when a seat
+opens promote the earliest eligible learner; state prerequisite and waitlist
+assumptions including what happens when an ineligible learner reaches the
+front; keep scope bounded; include design spec, tests, setup instructions, and
+an AI-use record.
+
+**AI response summary:**
+- Proposed a single-offering application service with an in-memory store and a
+  typed result enum instead of exceptions for expected failures.
+- Proposed checking eligibility at request time *and* at promotion time.
+- Proposed a single lock around all state transitions and immutable snapshots.
+- Proposed splitting the test suite into sequential FIFO, concurrent distinct
+  requests, and concurrent duplicate requests (not asserting queue order under
+  concurrency, because submission order does not determine lock acquisition
+  order).
+
+**Disposition:**
+- **Accepted:** one-offering service boundary; eligibility recheck at
+  promotion; single lock; immutable snapshots; explicit outcome types; the
+  three-way test split; sequential-only FIFO assertions.
+- **Edited:** initially planned an `updateLearner()` API owning learner
+  records inside the service; replaced with a `PrerequisiteRegistry`
+  interface as the eligibility source of truth (see Activity 3). Initially
+  planned a strict "drop only works on enrolled learners"; extended with
+  `WAITLIST_CANCELLED` after review (Activity 2).
+- **Rejected:** REST layer, frontend, database, multi-offering support,
+  configurable policy engine — out of assessment scope.
+
+**Files/decisions informed:** `PLAN.md`, service/result/snapshot class design,
+test plan.
+
+---
+
+## Activity 2 — Architecture review of the plan
+
+**Prompt:** the candidate submitted a detailed architecture review of the
+plan (reproducible test setup with a pinned + checksummed JUnit jar or a
+zero-dependency runner; precise eligibility-policy wording; immutable `Learner`
+record with `updateLearner()` under the same lock; concurrency tests split
+into safety vs. FIFO verification with a 50-learner/capacity-5 scenario; exact
+outcome enums; drop restricted to enrolled learners; state encapsulation with
+immutable snapshots).
+
+**AI response summary (the agent's assessment):**
+- Accepted both test-runner options and added checksum pinning; flagged that
+  the reference approach of shipping a JUnit suite that was never executed is
+  a weakness, and committed to executing *both* suites here.
+- Accepted the exact policy wording and the three consequences (position
+  preserved while queued; not restored after removal; no enrollment
+  revocation).
+- Accepted the concurrency split (safety invariants only under concurrency;
+  exact FIFO only sequentially).
+- **Rejected** two elements after candidate decision: keeping `drop()`
+  restricted to enrolled learners (candidate chose to include
+  `WAITLIST_CANCELLED`), and the `Learner`/`updateLearner()` design (candidate
+  chose `PrerequisiteRegistry`).
+
+**Disposition:** **Accepted** with the two candidate-directed edits above;
+resulting decisions recorded in `PLAN.md` (v3) and `docs/design-spec.md`.
+
+**Verification:** every adopted decision has a corresponding executed test
+(see evidence below).
+
+---
+
+## Activity 3 — Reference submission analysis
+
+**Prompt:** the candidate pasted a complete reference submission for the same
+assessment (design spec, AI-use record, limitations, verification record) with
+the instruction: "let me know do these add more context or not."
+
+**AI response summary:** identified what to borrow (Java 17 `--release`
+target, `PrerequisiteRegistry` interface, waitlist cancellation, the
+"one active membership" re-enrollment assumption, promotion failure semantics,
+FIFO-as-accepted-order wording, missing-rubric disclosure) and what conflicted
+with the agreed plan (waitlist cancellation scope, eligibility design, test
+runner strategy), then asked the candidate to decide.
+
+**Disposition:**
+- **Adopted (attributed here):** `PrerequisiteRegistry` interface;
+  `WAITLIST_CANCELLED`; one-active-membership/re-enrollment-after-drop
+  assumption; lookup-failure semantics (candidate stays queued, seat stays
+  open, error surfaces — never treated as ineligibility); FIFO definition;
+  policy wording; missing-rubric disclosure.
+- **Edited:** the reference never executed its own JUnit suite (Maven
+  unavailable in its runtime); this submission instead ships two runners and
+  executes both.
+- **Rejected:** copying the reference's code or text wholesale — all code here
+  was written fresh in this session; the reference's scorecard-evidence table
+  was replaced with plain documentation rather than reproduced.
+
+**Files/decisions informed:** `EnrollmentService` (drop/promotion logic),
+`EnrollmentOutcome`, `docs/design-spec.md`, `scripts/*`.
+
+---
+
+## Activity 4 — Implementation and test-case generation
+
+**Prompt:** "save this into a file & continue with project" — implement
+`PLAN.md` v3 in full: production sources, both test suites, both runners, the
+CLI demo, and the documentation set.
+
+**AI response summary:** authored all files under `src/`, `scripts/`, and
+`docs/`, then executed the suites iteratively. Three defects were found and
+fixed during verification — each caught by running the code, not by trusting
+the AI's first draft:
+
+1. **`ExecutorService` try-with-resources is Java 19+.** Compilation with
+   `--release 17` failed. *Edited:* replaced with explicit
+   `shutdown()`/`awaitTermination()` in both concurrency tests.
+2. **Wrong test scenarios (capacity assumption).** Queue-focused tests used a
+   capacity-2 offering while assuming learners were queued; they had actually
+   taken seats, so the tests were vacuous or failing. *Edited:* queue-scenario
+   tests rewritten against a capacity-1 offering (and one assertion corrected
+   where a "first drop" of an enrolled learner must be `DROPPED`, not
+   `NOT_ENROLLED`).
+3. **Boxing bug in the dependency-free runner's assertion helper.**
+   `Integer(1).equals(Long(1))` is false, producing "expected <1> but was
+   <1>". *Edited:* compare as `long` in the two affected checks.
+
+**Disposition:** AI suggestions for the fixes were **edited** (defects 2 and 3
+were AI-authored bugs corrected by AI review against the stated invariants);
+no suggestion was accepted unverified — every fix was re-proven by re-running
+the suites.
+
+**Verification:** both suites executed green afterwards (evidence below).
+
+---
+
+## Activity 5 — Java 25 LTS migration
+
+**Prompt:** the candidate forwarded a migration review instructing: JDK 25
+LTS with `--release 25`, no preview features, `-Xlint:all -Werror`; move Java
+resolution into a shared `scripts/common.sh` with a `JAVA_HOME` fallback for
+Linux reviewers instead of duplicating it across scripts; replace
+`ReentrantLock` with `synchronized` under a documented sole-owner condition;
+switch concurrency tests to virtual threads while keeping `CountDownLatch` and
+`Future.get(timeout)`; pin **JUnit 6.1.3** rather than staying on the JUnit 5
+line; initialize a git repo; keep the deliverables and scope unchanged —
+"Java 25 is the toolchain, not the feature being assessed."
+
+**Disposition:**
+- **Accepted:** `scripts/common.sh` (`JAVA_HOME` → macOS `java_home -v 25` →
+  `PATH`); `synchronized` methods + sole-owner condition + no-mutable-getters
+  condition (both added to design-spec §6); JUnit 6.1.3 — this **superseded**
+  the earlier JUnit 5 instruction, and was accepted because the suite uses
+  only conventional Jupiter APIs (`@Test`, `assertEquals`, `assertThrows`);
+  virtual-thread executors with try-with-resources (valid again at release 25);
+  `git init` + initial commit.
+- **Corrected (review claim rejected as factually wrong):** the review
+  asserted `CourseOffering` could expose mutable internal state. The record
+  already applies `Set.copyOf` in its compact constructor and contains no
+  queue (the `ArrayDeque` lives in the service). Verified by reading the
+  code; no change made.
+- **Kept per candidate decision:** the `PrerequisiteRegistry` design. The
+  review's `updateLearner()` proposal was declined as redundant — the
+  registry's mutation API already implements dynamic eligibility, and both
+  tests the review called "missing" already existed and passed
+  (`removesIneligibleHeadAndPromotesNextEligibleLearner`,
+  `eligibilityUpdatePreservesOriginalQueuePosition`).
+- **Rejected:** preview features, structured concurrency, inheritance, or any
+  other Java 25 feature not required by the brief.
+
+**Files/decisions informed:** `scripts/common.sh` (new), all three runner
+scripts (`--release 25`, JUnit 6.1.3 pin), `EnrollmentService`
+(`ReentrantLock` → `synchronized`), `ConcurrencyTest` and
+`AcceptanceSelfTest` (virtual threads), `PLAN.md` (v5), `README.md`,
+`docs/design-spec.md`, `docs/limitations.md`, this record.
+
+**Verification:** all three scripts re-executed on Corretto 25.0.5.1 with
+JUnit 6.1.3 — outputs below.
+
+---
+
+## Verification evidence
+
+### Post-migration (current): Java 25 + JUnit 6.1.3
+
+Executed with Corretto 25.0.5.1 LTS (`javac 25.0.5.1`, `--release 25`, no
+preview features, `-Xlint:all -Werror` clean):
+
+**1. `./scripts/acceptance.sh`** — zero-dependency runner:
+
+```
+Using JDK from java_home: .../amazon-corretto-25.jdk/Contents/Home
+Compiling production sources and acceptance runner with javac 25.0.5.1...
+PASS: available capacity
+PASS: full capacity and waitlist
+PASS: duplicate requests
+PASS: FIFO promotion
+PASS: skip newly ineligible queue head
+PASS: eligibility update preserves queue position
+PASS: removed learner re-requests at tail
+PASS: prerequisite failure
+PASS: invalid and repeated drops
+PASS: waitlist cancellation
+PASS: concurrent capacity and uniqueness
+PASS: concurrent duplicate requests
+PASS: 12 acceptance checks.
+```
+
+**2. `./scripts/test.sh`** — pinned JUnit 6.1.3 jar (SHA-256
+`e62b96ac475dbcde8599ea905d088f65d90778f86e259b856a49fa5c4ea256ec`,
+verified against Maven Central's published SHA-1 `bb65bef57072d36433e8a863016163858c926113`):
+
+```
+Checksum OK: lib/junit-platform-console-standalone-6.1.3.jar
+Compiling main sources with javac 25.0.5.1...
+Compiling test sources...
+Running JUnit suite...
+[        5 containers found      ]
+[        24 tests found           ]
+[        24 tests successful      ]
+[         0 tests failed          ]
+```
+
+**3. `./scripts/demo.sh`** — CLI demonstration (two-seat offering):
+
+```
+enroll ASHA  -> ENROLLED
+enroll BEN   -> ENROLLED
+enroll CARA  -> WAITLISTED   (offering full)
+enroll DAN   -> WAITLISTED   (queue: CARA, DAN)
+enroll ASHA  -> ALREADY_ENROLLED   (duplicate, no change)
+drop ASHA    -> DROPPED_AND_PROMOTED(CARA)   (CARA promoted, DAN keeps order)
+drop ASHA    -> NOT_ENROLLED   (repeated drop, no change)
+drop DAN     -> WAITLIST_CANCELLED   (cancels waitlist entry)
+final state  -> enrolled=[BEN, CARA], waitlisted=[]
+```
+
+### Historical: original build (Java 17 target on OpenJDK 21.0.7, JUnit 1.10.2)
+
+Kept for candor — these were the results of Activities 1–4 before the
+Activity 5 migration:
+
+**1. `./scripts/acceptance.sh`** — zero-dependency runner:
+
+```
+PASS: available capacity
+PASS: full capacity and waitlist
+PASS: duplicate requests
+PASS: FIFO promotion
+PASS: skip newly ineligible queue head
+PASS: eligibility update preserves queue position
+PASS: removed learner re-requests at tail
+PASS: prerequisite failure
+PASS: invalid and repeated drops
+PASS: waitlist cancellation
+PASS: concurrent capacity and uniqueness
+PASS: concurrent duplicate requests
+PASS: 12 acceptance checks.
+```
+
+**2. `./scripts/test.sh`** — pinned JUnit 5 jar (SHA-256 verified against the
+checksum recorded in the script, which itself matches Maven Central's
+published SHA-1):
+
+```
+Checksum OK: lib/junit-platform-console-standalone-1.10.2.jar
+...
+[        24 tests found           ]
+[        24 tests successful      ]
+[         0 tests failed          ]
+```
+
+24 tests: 21 in `EnrollmentServiceTest` (capacity, full/waitlist, duplicates,
+sequential FIFO exact order, prereq failure at request, ineligible-head
+removal, eligibility update preserving position, removal not restoring
+position, seat vacancy, no enrollment revocation, invalid/null/blank IDs,
+unknown drop, repeated drop, waitlist cancellation, re-enrollment after drop,
+snapshot immutability, offering validation, registry failure during
+promotion) and 3 in `ConcurrencyTest` (50 learners/capacity 5 safety
+invariants, concurrent duplicate enrollment, concurrent duplicate waitlist
+joins).
+
+**3. `./scripts/demo.sh`** — CLI demonstration (two-seat offering):
+
+```
+enroll ASHA  -> ENROLLED
+enroll BEN   -> ENROLLED
+enroll CARA  -> WAITLISTED   (offering full)
+enroll DAN   -> WAITLISTED   (queue: CARA, DAN)
+enroll ASHA  -> ALREADY_ENROLLED   (duplicate, no change)
+drop ASHA    -> DROPPED_AND_PROMOTED(CARA)   (CARA promoted, DAN keeps order)
+drop ASHA    -> NOT_ENROLLED   (repeated drop, no change)
+drop DAN     -> WAITLIST_CANCELLED   (cancels waitlist entry)
+final state  -> enrolled=[BEN, CARA], waitlisted=[]
+```
+
+## Review boundary
+
+This package was produced by an AI agent in a single session with the
+candidate directing scope and policy decisions. The executed suites are
+executable verification evidence, but they do not replace the candidate's own
+review: before submission the candidate should read `EnrollmentService` and
+the tests, confirm the one-active-membership and skip-and-remove assumptions
+fit the brief, and be prepared to explain why a single intrinsic monitor
+(`synchronized`) is sufficient only for one JVM instance. No separate human
+reviewer or external AI tool reviewed this artifact.

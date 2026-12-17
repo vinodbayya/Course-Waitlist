@@ -1,0 +1,166 @@
+package registration;
+
+import java.util.ArrayDeque;
+import java.util.LinkedHashSet;
+import java.util.Objects;
+
+/**
+ * Application service owning enrollment and waitlist state for exactly one
+ * {@link CourseOffering}.
+ *
+ * <h2>Scope</h2>
+ * <p>Enrollment, drop, waitlist cancellation, FIFO promotion, and immutable
+ * snapshots. No HTTP, persistence, or multi-offering support.</p>
+ *
+ * <h2>Membership rule</h2>
+ * <p>A learner has at most one <em>active</em> membership: enrolled or
+ * waitlisted, never both, never duplicated within either collection. After a
+ * successful drop or cancellation the learner may submit a new request; this
+ * interprets "enroll only once" as one active registration rather than a
+ * permanent ban after a historical drop.</p>
+ *
+ * <h2>Eligibility</h2>
+ * <p>Checked at request time and revalidated immediately before promotion
+ * using the registry's <em>current</em> records. During promotion the queue is
+ * walked from the head: an ineligible head is permanently removed and traversal
+ * continues; the first eligible learner is promoted; if none remains the seat
+ * stays vacant. A lookup failure propagates to the caller and never removes the
+ * candidate being inspected.</p>
+ *
+ * <h2>Concurrency</h2>
+ * <p>All reads and mutations of enrollment/waitlist state happen in
+ * {@code synchronized} methods, i.e. under this instance's intrinsic monitor.
+ * This yields serialized, linearizable state transitions within one instance
+ * in one JVM; it does not coordinate multiple instances or JVMs. <b>The service
+ * instance must be the sole owner of the offering's mutable state</b> — never
+ * create multiple service instances that independently manage the same
+ * offering. No mutable collection is ever exposed through an accessor;
+ * snapshots return immutable copies. FIFO means the order requests are accepted
+ * under this monitor, not client submission timestamps.</p>
+ */
+public final class EnrollmentService {
+
+    private final CourseOffering offering;
+    private final PrerequisiteRegistry prerequisiteRegistry;
+
+    /** Insertion-ordered enrolled learner IDs (max = offering capacity). */
+    private final LinkedHashSet<String> enrolled = new LinkedHashSet<>();
+
+    /** Waitlisted learner IDs in accepted-request FIFO order. */
+    private final ArrayDeque<String> waitlist = new ArrayDeque<>();
+
+    public EnrollmentService(CourseOffering offering, PrerequisiteRegistry prerequisiteRegistry) {
+        this.offering = Objects.requireNonNull(offering, "offering");
+        this.prerequisiteRegistry = Objects.requireNonNull(prerequisiteRegistry, "prerequisiteRegistry");
+    }
+
+    /**
+     * Enrolls the learner if a seat is available and prerequisites are met,
+     * otherwise appends them to the waitlist when the offering is full.
+     *
+     * <p>Idempotent for active memberships: repeat requests return
+     * {@link EnrollmentOutcome#ALREADY_ENROLLED} or
+     * {@link EnrollmentOutcome#ALREADY_WAITLISTED} without mutating state.</p>
+     */
+    public synchronized EnrollmentResult enroll(String learnerId) {
+        String id = normalize(learnerId);
+        if (id == null) {
+            return EnrollmentResult.of(EnrollmentOutcome.INVALID_REQUEST);
+        }
+        if (enrolled.contains(id)) {
+            return EnrollmentResult.of(EnrollmentOutcome.ALREADY_ENROLLED);
+        }
+        if (waitlist.contains(id)) {
+            return EnrollmentResult.of(EnrollmentOutcome.ALREADY_WAITLISTED);
+        }
+        if (!prerequisiteRegistry.meetsPrerequisites(id, offering.requiredPrerequisites())) {
+            return EnrollmentResult.of(EnrollmentOutcome.PREREQUISITE_NOT_MET);
+        }
+        if (enrolled.size() < offering.capacity()) {
+            enrolled.add(id);
+            return EnrollmentResult.of(EnrollmentOutcome.ENROLLED);
+        }
+        waitlist.addLast(id);
+        return EnrollmentResult.of(EnrollmentOutcome.WAITLISTED);
+    }
+
+    /**
+     * Drops an enrolled learner (promoting the next eligible waitlisted learner
+     * when one exists) or cancels an active waitlist entry.
+     *
+     * <p>Unknown or repeated drops return {@link EnrollmentOutcome#NOT_ENROLLED}
+     * without mutating state. If the eligibility lookup throws during
+     * promotion, the drop remains applied, the inspected candidate stays at the
+     * head of the queue, the seat stays open, and the exception propagates.</p>
+     */
+    public synchronized EnrollmentResult drop(String learnerId) {
+        String id = normalize(learnerId);
+        if (id == null) {
+            return EnrollmentResult.of(EnrollmentOutcome.INVALID_REQUEST);
+        }
+        if (waitlist.remove(id)) {
+            return EnrollmentResult.of(EnrollmentOutcome.WAITLIST_CANCELLED);
+        }
+        if (!enrolled.remove(id)) {
+            return EnrollmentResult.of(EnrollmentOutcome.NOT_ENROLLED);
+        }
+        String promoted = promoteFromWaitlist();
+        return promoted != null
+                ? EnrollmentResult.promoted(promoted)
+                : EnrollmentResult.of(EnrollmentOutcome.DROPPED);
+    }
+
+    /**
+     * Returns an immutable snapshot of the current state, taken under the
+     * instance monitor.
+     */
+    public synchronized EnrollmentSnapshot snapshot() {
+        return new EnrollmentSnapshot(
+                offering.offeringId(),
+                offering.capacity(),
+                java.util.List.copyOf(enrolled),
+                java.util.List.copyOf(waitlist));
+    }
+
+    public CourseOffering offering() {
+        return offering;
+    }
+
+    /**
+     * Walks the waitlist from the head while seats remain: permanently removes
+     * ineligible heads, promotes the first eligible learner, and stops. Never
+     * removes the candidate whose eligibility lookup fails — that exception
+     * propagates with the candidate still queued.
+     *
+     * <p>Only called from {@link #drop(String)} while holding this instance's
+     * monitor; not synchronized itself.</p>
+     *
+     * @return the promoted learner ID, or {@code null} if the seat stays vacant
+     *         (queue empty or no eligible candidate remains)
+     */
+    private String promoteFromWaitlist() {
+        while (enrolled.size() < offering.capacity() && !waitlist.isEmpty()) {
+            String head = waitlist.peekFirst();
+            // Evaluate before removing: a throwing lookup must leave the candidate queued.
+            boolean eligible = prerequisiteRegistry.meetsPrerequisites(head, offering.requiredPrerequisites());
+            if (!eligible) {
+                // Ineligible at promotion time: permanently removed from this queue.
+                waitlist.removeFirst();
+                continue;
+            }
+            waitlist.removeFirst();
+            enrolled.add(head);
+            return head;
+        }
+        return null;
+    }
+
+    /** @return the trimmed ID, or {@code null} when the input is null/blank */
+    private static String normalize(String learnerId) {
+        if (learnerId == null) {
+            return null;
+        }
+        String trimmed = learnerId.trim();
+        return trimmed.isEmpty() ? null : trimmed;
+    }
+}

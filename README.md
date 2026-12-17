@@ -1,0 +1,98 @@
+# Course Offering Enrollment and FIFO Waitlist
+
+A bounded **Java 25 (LTS)** implementation of enrollment, dropping, and FIFO
+waitlist promotion for one course offering. It uses an in-memory prerequisite
+registry and in-memory service state; there is no frontend, web server,
+database, identity provider, or deployment setup.
+
+## Requirements
+
+- **JDK 25 or newer** (all scripts compile with `javac --release 25`; no
+  preview features). The scripts resolve the JDK via `scripts/common.sh`:
+  `JAVA_HOME` first (Linux reviewers/CI), then macOS
+  `/usr/libexec/java_home -v 25`, then `PATH`.
+- **curl** only if the pinned JUnit jar needs downloading (the first run of
+  `./scripts/test.sh` fetches it from Maven Central and verifies its
+  SHA-256 checksum).
+- Maven and Gradle are **not** required.
+
+## Run the tests
+
+From this directory:
+
+```sh
+./scripts/test.sh
+```
+
+Compiles the production sources and the JUnit 6 test suite with the project
+JDK, verifies the pinned `lib/junit-platform-console-standalone-6.1.3.jar`
+against a pinned SHA-256 checksum (downloading it from Maven Central if
+missing), and executes 24 JUnit tests. Exits non-zero if compilation or any
+test fails. The jar is not committed; `.gitignore` excludes it.
+
+Zero-dependency alternative (no downloads, plain `javac` only):
+
+```sh
+./scripts/acceptance.sh
+```
+
+Executes 12 acceptance checks covering the same behaviors, including the two
+concurrency checks.
+
+## Run the demonstration
+
+```sh
+./scripts/demo.sh
+```
+
+Creates a two-seat offering (CS101-2026, prerequisite ALG101), enrolls two
+learners, queues a third and fourth, duplicates an enrollment, drops one
+enrolled learner (observing FIFO promotion), then exercises a repeated drop
+and a waitlist cancellation, printing state after each step.
+
+The CLI can also be run directly after compiling:
+
+```sh
+javac --release 25 -d build $(find src/main/java -name '*.java')
+java -cp build registration.RegistrationCli demo
+java -cp build registration.RegistrationCli status
+```
+
+## Layout
+
+```
+scripts/common.sh       shared JDK 25+ resolution (JAVA_HOME / java_home / PATH)
+scripts/test.sh         JUnit 6 runner (pinned + checksummed jar)
+scripts/acceptance.sh   dependency-free acceptance runner
+scripts/demo.sh         CLI demonstration
+src/main/java/registration/   production sources
+src/test/java/registration/   JUnit suite + dependency-free acceptance runner
+docs/design-spec.md    design specification (boundary, invariants, policy, concurrency)
+docs/ai-use-record.md  AI prompts/responses, dispositions, verification evidence
+docs/limitations.md    limitations and follow-up risks
+PLAN.md                approved implementation plan
+```
+
+## Key policy (full text in `docs/design-spec.md`)
+
+- Eligibility is checked when a request is accepted **and** revalidated
+  immediately before promotion.
+- When a seat opens, the queue is walked in FIFO order: ineligible learners
+  are **permanently removed**, the first eligible learner is promoted, the
+  remaining order is preserved, and the seat stays vacant if nobody is
+  eligible. A removed learner must re-request after completing the missing
+  prerequisites.
+- One *active* membership per learner (enrolled XOR waitlisted); duplicates
+  return explicit outcomes without mutating state.
+- All state transitions are serialized by one intrinsic monitor
+  (`synchronized` methods; one service instance owns the offering's mutable
+  state — one JVM).
+
+## Verification
+
+- `./scripts/test.sh` — 24/24 JUnit tests pass.
+- `./scripts/acceptance.sh` — 12/12 acceptance checks pass.
+- `./scripts/demo.sh` — scripted end-to-end demonstration.
+
+See `docs/ai-use-record.md` for the recorded prompts, AI dispositions
+(accepted/edited/rejected), and full command outputs.

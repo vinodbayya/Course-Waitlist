@@ -1,0 +1,289 @@
+package registration;
+
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+
+/**
+ * Dependency-free acceptance runner: compiles with plain {@code javac} (no
+ * third-party test framework) and executes focused checks covering every
+ * acceptance criterion. Exits non-zero on the first failure.
+ *
+ * <p>Run via {@code ./scripts/acceptance.sh}.</p>
+ */
+public final class AcceptanceSelfTest {
+
+    private static final Set<String> PREREQ = Set.of("ALG101");
+    private static int passed = 0;
+
+    public static void main(String[] args) throws Exception {
+        check("available capacity", AcceptanceSelfTest::availableCapacity);
+        check("full capacity and waitlist", AcceptanceSelfTest::fullCapacityAndWaitlist);
+        check("duplicate requests", AcceptanceSelfTest::duplicateRequests);
+        check("FIFO promotion", AcceptanceSelfTest::fifoPromotion);
+        check("skip newly ineligible queue head", AcceptanceSelfTest::skipIneligibleHead);
+        check("eligibility update preserves queue position", AcceptanceSelfTest::eligibilityUpdatePreservesPosition);
+        check("removed learner re-requests at tail", AcceptanceSelfTest::removedLearnerRerequestsAtTail);
+        check("prerequisite failure", AcceptanceSelfTest::prerequisiteFailure);
+        check("invalid and repeated drops", AcceptanceSelfTest::invalidAndRepeatedDrops);
+        check("waitlist cancellation", AcceptanceSelfTest::waitlistCancellation);
+        check("concurrent capacity and uniqueness", AcceptanceSelfTest::concurrentCapacityAndUniqueness);
+        check("concurrent duplicate requests", AcceptanceSelfTest::concurrentDuplicateRequests);
+        System.out.println("PASS: " + passed + " acceptance checks.");
+    }
+
+    // --- checks -------------------------------------------------------------
+
+    private static void availableCapacity() {
+        EnrollmentService service = service(2);
+        assertEquals(EnrollmentOutcome.ENROLLED, service.enroll("L1").outcome(), "first seat");
+        assertEquals(EnrollmentOutcome.ENROLLED, service.enroll("L2").outcome(), "second seat");
+        EnrollmentSnapshot snap = service.snapshot();
+        assertEquals(2, snap.enrolledCount(), "both seats taken");
+        assertEquals(0, snap.availableSeats(), "no seats left");
+        assertTrue(snap.waitlistedLearners().isEmpty(), "nobody waitlisted");
+    }
+
+    private static void fullCapacityAndWaitlist() {
+        EnrollmentService service = service(2);
+        service.enroll("L1");
+        service.enroll("L2");
+        assertEquals(EnrollmentOutcome.WAITLISTED, service.enroll("L3").outcome(), "full offering");
+        assertEquals(List.of("L3"), service.snapshot().waitlistedLearners(), "FIFO tail append");
+    }
+
+    private static void duplicateRequests() {
+        EnrollmentService service = service(2);
+        service.enroll("L1");
+        service.enroll("L2");
+        service.enroll("L3");
+        assertEquals(EnrollmentOutcome.ALREADY_ENROLLED, service.enroll("L1").outcome(), "duplicate enroll");
+        assertEquals(EnrollmentOutcome.ALREADY_WAITLISTED, service.enroll("L3").outcome(), "duplicate waitlist");
+        EnrollmentSnapshot snap = service.snapshot();
+        assertEquals(2, snap.enrolledCount(), "state unchanged");
+        assertEquals(List.of("L3"), snap.waitlistedLearners(), "no duplicate queue entry");
+    }
+
+    private static void fifoPromotion() {
+        EnrollmentService service = service(2);
+        service.enroll("L1");
+        service.enroll("L2");
+        service.enroll("L3");
+        service.enroll("L4");
+        service.enroll("L5"); // queue: L3, L4, L5
+
+        EnrollmentResult first = service.drop("L1");
+        assertEquals(EnrollmentOutcome.DROPPED_AND_PROMOTED, first.outcome(), "promotion on drop");
+        assertEquals("L3", first.promotedLearnerId(), "earliest waitlisted promoted");
+        EnrollmentResult second = service.drop("L2");
+        assertEquals("L4", second.promotedLearnerId(), "next in FIFO order");
+        EnrollmentSnapshot snap = service.snapshot();
+        assertEquals(List.of("L3", "L4"), snap.enrolledLearners(), "enrollment order");
+        assertEquals(List.of("L5"), snap.waitlistedLearners(), "order preserved");
+    }
+
+    private static void skipIneligibleHead() {
+        InMemoryPrerequisiteRegistry registry = registry("L1", "L2", "L3");
+        EnrollmentService service = service(registry, 1);
+        service.enroll("L1"); // only seat
+        service.enroll("L2"); // queue: L2
+        service.enroll("L3"); // queue: L2, L3
+        registry.removeCompletion("L2", "ALG101"); // head regresses while waiting
+
+        EnrollmentResult result = service.drop("L1");
+        assertEquals(EnrollmentOutcome.DROPPED_AND_PROMOTED, result.outcome(), "still promotes");
+        assertEquals("L3", result.promotedLearnerId(), "ineligible head skipped");
+        EnrollmentSnapshot snap = service.snapshot();
+        assertEquals(List.of("L3"), snap.enrolledLearners(), "eligible learner promoted");
+        assertTrue(snap.waitlistedLearners().isEmpty(), "ineligible learner permanently removed");
+    }
+
+    private static void eligibilityUpdatePreservesPosition() {
+        InMemoryPrerequisiteRegistry registry = registry("L1", "L2", "L3");
+        EnrollmentService service = service(registry, 1);
+        service.enroll("L1"); // only seat
+        service.enroll("L2"); // queue: L2
+        service.enroll("L3"); // queue: L2, L3
+        registry.removeCompletion("L2", "ALG101");
+        registry.recordCompletion("L2", "ALG101"); // eligible again before seat opens
+
+        EnrollmentResult result = service.drop("L1");
+        assertEquals("L2", result.promotedLearnerId(), "original position preserved");
+        assertEquals(List.of("L3"), service.snapshot().waitlistedLearners(), "L3 unchanged");
+    }
+
+    private static void removedLearnerRerequestsAtTail() {
+        InMemoryPrerequisiteRegistry registry = registry("L1", "L2", "L3");
+        EnrollmentService service = service(registry, 1);
+        service.enroll("L1"); // only seat
+        service.enroll("L2"); // queue: L2
+        service.enroll("L3"); // queue: L2, L3
+        registry.removeCompletion("L2", "ALG101");
+        service.drop("L1"); // L2 removed, L3 promoted
+
+        registry.recordCompletion("L2", "ALG101"); // completes prereq again
+        assertEquals(EnrollmentOutcome.WAITLISTED, service.enroll("L2").outcome(), "must re-request");
+        assertEquals(List.of("L2"), service.snapshot().waitlistedLearners(), "new request at the tail");
+        assertEquals(List.of("L3"), service.snapshot().enrolledLearners(), "no position restored");
+    }
+
+    private static void prerequisiteFailure() {
+        InMemoryPrerequisiteRegistry registry = registry("L1", "L2");
+        EnrollmentService service = service(registry, 2);
+        assertEquals(EnrollmentOutcome.PREREQUISITE_NOT_MET, service.enroll("L9").outcome(),
+                "unknown learner lacks prerequisite");
+        registry.recordCompletion("L1", "ALG101");
+        registry.recordCompletion("L2", "ALG101");
+        service.enroll("L1");
+        service.enroll("L2");
+        assertEquals(EnrollmentOutcome.PREREQUISITE_NOT_MET, service.enroll("L9").outcome(),
+                "full offering but eligibility checked first");
+        EnrollmentSnapshot snap = service.snapshot();
+        assertEquals(2, snap.enrolledCount(), "no mutation");
+        assertTrue(snap.waitlistedLearners().isEmpty(), "ineligible learner not queued");
+    }
+
+    private static void invalidAndRepeatedDrops() {
+        EnrollmentService service = service(2);
+        service.enroll("L1");
+        service.enroll("L2");
+
+        assertEquals(EnrollmentOutcome.INVALID_REQUEST, service.enroll(null).outcome(), "null id");
+        assertEquals(EnrollmentOutcome.INVALID_REQUEST, service.enroll("   ").outcome(), "blank id");
+        assertEquals(EnrollmentOutcome.INVALID_REQUEST, service.drop(null).outcome(), "null drop");
+        assertEquals(EnrollmentOutcome.NOT_ENROLLED, service.drop("L9").outcome(), "unknown drop");
+        assertEquals(EnrollmentOutcome.DROPPED, service.drop("L1").outcome(), "first drop");
+        assertEquals(EnrollmentOutcome.NOT_ENROLLED, service.drop("L1").outcome(), "repeated drop");
+        EnrollmentSnapshot snap = service.snapshot();
+        assertEquals(List.of("L2"), snap.enrolledLearners(), "exactly one seat freed, no corruption");
+        assertEquals(1, snap.availableSeats(), "capacity intact");
+    }
+
+    private static void waitlistCancellation() {
+        EnrollmentService service = service(2);
+        service.enroll("L1");
+        service.enroll("L2");
+        service.enroll("L3"); // queue: L3
+
+        assertEquals(EnrollmentOutcome.WAITLIST_CANCELLED, service.drop("L3").outcome(), "cancel");
+        EnrollmentSnapshot snap = service.snapshot();
+        assertEquals(2, snap.enrolledCount(), "capacity unaffected");
+        assertTrue(snap.waitlistedLearners().isEmpty(), "queue entry removed");
+        assertEquals(EnrollmentOutcome.WAITLISTED, service.enroll("L3").outcome(), "may re-request");
+    }
+
+    private static void concurrentCapacityAndUniqueness() throws Exception {
+        int learners = 64;
+        List<String> ids = new ArrayList<>(learners);
+        for (int i = 1; i <= learners; i++) {
+            ids.add("L" + i);
+        }
+        InMemoryPrerequisiteRegistry registry = registry(ids.toArray(new String[0]));
+        EnrollmentService service = service(registry, 5);
+
+        CountDownLatch start = new CountDownLatch(1);
+        try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
+            List<Future<EnrollmentResult>> futures = new ArrayList<>(learners);
+            for (String id : ids) {
+                futures.add(pool.submit(() -> {
+                    start.await();
+                    return service.enroll(id);
+                }));
+            }
+            start.countDown();
+            for (Future<EnrollmentResult> future : futures) {
+                future.get(30, TimeUnit.SECONDS);
+            }
+        }
+
+        EnrollmentSnapshot snap = service.snapshot();
+        assertEquals(5, snap.enrolledCount(), "capacity respected");
+        assertEquals(learners - 5, snap.waitlistedCount(), "everyone else queued");
+        Set<String> union = new HashSet<>(snap.enrolledLearners());
+        union.addAll(snap.waitlistedLearners());
+        assertEquals(learners, union.size(), "no duplicate IDs across membership");
+        for (String id : snap.enrolledLearners()) {
+            assertTrue(!snap.waitlistedLearners().contains(id), "no dual membership: " + id);
+        }
+    }
+
+    private static void concurrentDuplicateRequests() throws Exception {
+        InMemoryPrerequisiteRegistry registry = registry("L1");
+        EnrollmentService service = service(registry, 5);
+
+        CountDownLatch start = new CountDownLatch(1);
+        List<EnrollmentOutcome> outcomes = new ArrayList<>();
+        try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
+            List<Future<EnrollmentOutcome>> futures = new ArrayList<>(30);
+            for (int i = 0; i < 30; i++) {
+                futures.add(pool.submit(() -> {
+                    start.await();
+                    return service.enroll("L1").outcome();
+                }));
+            }
+            start.countDown();
+            for (Future<EnrollmentOutcome> future : futures) {
+                outcomes.add(future.get(30, TimeUnit.SECONDS));
+            }
+        }
+
+        long enrolled = outcomes.stream().filter(o -> o == EnrollmentOutcome.ENROLLED).count();
+        long duplicates = outcomes.stream().filter(o -> o == EnrollmentOutcome.ALREADY_ENROLLED).count();
+        assertEquals(1L, enrolled, "exactly one registration");
+        assertEquals(29L, duplicates, "all others rejected as duplicates");
+        assertEquals(List.of("L1"), service.snapshot().enrolledLearners(), "single membership");
+    }
+
+    // --- helpers ------------------------------------------------------------
+
+    private static void check(String name, ThrowingRunnable body) {
+        try {
+            body.run();
+            passed++;
+            System.out.println("PASS: " + name);
+        } catch (Throwable t) {
+            System.err.println("FAIL: " + name + " -- " + t);
+            t.printStackTrace(System.err);
+            System.exit(1);
+        }
+    }
+
+    private static EnrollmentService service(int capacity) {
+        return service(registry("L1", "L2", "L3", "L4", "L5"), capacity);
+    }
+
+    private static EnrollmentService service(InMemoryPrerequisiteRegistry registry, int capacity) {
+        return new EnrollmentService(new CourseOffering("CS101", capacity, PREREQ), registry);
+    }
+
+    private static InMemoryPrerequisiteRegistry registry(String... learnerIds) {
+        InMemoryPrerequisiteRegistry registry = new InMemoryPrerequisiteRegistry();
+        for (String id : learnerIds) {
+            registry.recordCompletion(id, "ALG101");
+        }
+        return registry;
+    }
+
+    private static void assertEquals(Object expected, Object actual, String message) {
+        if (!java.util.Objects.equals(expected, actual)) {
+            throw new AssertionError(message + ": expected <" + expected + "> but was <" + actual + ">");
+        }
+    }
+
+    private static void assertTrue(boolean condition, String message) {
+        if (!condition) {
+            throw new AssertionError(message);
+        }
+    }
+
+    @FunctionalInterface
+    private interface ThrowingRunnable {
+        void run() throws Exception;
+    }
+}

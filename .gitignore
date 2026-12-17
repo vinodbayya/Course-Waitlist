@@ -1,0 +1,12 @@
+# Downloaded test dependencies (re-fetched by scripts/test.sh with checksum verification)
+lib/*.jar
+
+# Build output (scripts use temporary directories)
+build/
+*.class
+
+# OS noise
+.DS_Store
+
+# Transient Maven Central checksum files used during verification
+lib/*.sha1

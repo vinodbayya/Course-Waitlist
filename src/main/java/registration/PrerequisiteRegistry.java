@@ -1,0 +1,26 @@
+package registration;
+
+import java.util.Set;
+
+/**
+ * Boundary to the source of truth for learner prerequisite status.
+ *
+ * <p>The service calls {@link #meetsPrerequisites(String, Set)} twice for every
+ * waitlist promotion candidate: once when the request is accepted and again
+ * immediately before promotion, because prerequisite state can change while a
+ * learner waits. Implementations must return the current status at the time
+ * they are called.</p>
+ *
+ * <p>The lookup is invoked while the service holds its state lock, so
+ * implementations should be fast local/transactional reads. If a lookup throws,
+ * the exception propagates to the caller; the service never treats a lookup
+ * failure as an eligibility failure.</p>
+ */
+public interface PrerequisiteRegistry {
+
+    /**
+     * @return {@code true} if the learner has completed every identifier in
+     *         {@code requiredPrerequisites} according to the current records
+     */
+    boolean meetsPrerequisites(String learnerId, Set<String> requiredPrerequisites);
+}
