@@ -1,0 +1,84 @@
+package registration;
+
+import org.junit.jupiter.api.Test;
+
+import java.util.Set;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/** Unit coverage for the in-memory eligibility source of truth. */
+class InMemoryPrerequisiteRegistryTest {
+
+    private final InMemoryPrerequisiteRegistry registry = new InMemoryPrerequisiteRegistry();
+
+    @Test
+    void eligibleOnlyWhenEveryRequiredPrerequisiteIsCompleted() {
+        registry.recordCompletion("L1", "ALG101");
+        registry.recordCompletion("L1", "PHY101");
+
+        assertTrue(registry.meetsPrerequisites("L1", Set.of("ALG101", "PHY101")));
+        assertTrue(registry.meetsPrerequisites("L1", Set.of("ALG101")));
+        assertFalse(registry.meetsPrerequisites("L1", Set.of("ALG101", "CHM101")),
+                "missing CHM101 must fail eligibility");
+    }
+
+    @Test
+    void unknownLearnerIsNotEligible() {
+        registry.recordCompletion("L1", "ALG101");
+        assertFalse(registry.meetsPrerequisites("L9", Set.of("ALG101")));
+    }
+
+    @Test
+    void emptyRequirementSetIsAlwaysMet() {
+        assertFalse(registry.meetsPrerequisites("L1", null),
+                "null requirement set is a programming error, not eligibility");
+        assertTrue(registry.meetsPrerequisites("never-seen", Set.of()));
+    }
+
+    @Test
+    void nullLearnerIdReturnsFalse() {
+        assertFalse(registry.meetsPrerequisites(null, Set.of("ALG101")));
+    }
+
+    @Test
+    void removeCompletionRevokesEligibility() {
+        registry.recordCompletion("L1", "ALG101");
+        assertTrue(registry.meetsPrerequisites("L1", Set.of("ALG101")));
+
+        registry.removeCompletion("L1", "ALG101");
+
+        assertFalse(registry.meetsPrerequisites("L1", Set.of("ALG101")),
+                "removing a completion must revoke eligibility (models regression while waiting)");
+    }
+
+    @Test
+    void removeCompletionForUnknownLearnerIsANoOp() {
+        registry.removeCompletion("ghost", "ALG101"); // must not throw
+        assertFalse(registry.meetsPrerequisites("ghost", Set.of("ALG101")));
+    }
+
+    @Test
+    void recordCompletionRejectsNullOrBlankArguments() {
+        assertThrows(IllegalArgumentException.class, () -> registry.recordCompletion(null, "A"));
+        assertThrows(IllegalArgumentException.class, () -> registry.recordCompletion("  ", "A"));
+        assertThrows(IllegalArgumentException.class, () -> registry.recordCompletion("L1", null));
+        assertThrows(IllegalArgumentException.class, () -> registry.recordCompletion("L1", " "));
+    }
+
+    @Test
+    void recordCompletionsAddsEveryPrerequisiteInBulk() {
+        registry.recordCompletions("L1", Set.of("ALG101", "PHY101", "CHM101"));
+        assertTrue(registry.meetsPrerequisites("L1", Set.of("ALG101", "PHY101", "CHM101")));
+    }
+
+    @Test
+    void repeatedCompletionsAreIdempotent() {
+        registry.recordCompletion("L1", "ALG101");
+        registry.recordCompletion("L1", "ALG101"); // set semantics, no duplicate state
+
+        assertTrue(registry.meetsPrerequisites("L1", Set.of("ALG101")));
+    }
+}

@@ -52,6 +52,11 @@ public final class InMemoryPrerequisiteRegistry implements PrerequisiteRegistry 
         if (learnerId == null || requiredPrerequisites == null) {
             return false;
         }
+        if (requiredPrerequisites.isEmpty()) {
+            // Vacuous truth: an offering with no prerequisites accepts any
+            // learner, even one with no registry record at all.
+            return true;
+        }
         Set<String> completed = completedByLearner.get(learnerId);
         return completed != null && completed.containsAll(requiredPrerequisites);
     }

@@ -192,9 +192,83 @@ JUnit 6.1.3 — outputs below.
 
 ---
 
+## Activity 6 — Test coverage increase
+
+**Prompt:** "increase test coverage."
+
+**AI response summary:**
+- Added `scripts/coverage.sh` (pinned JaCoCo 0.8.16 agent + CLI, SHA-256
+  verified like the JUnit jar) and measured a **baseline first**: 59.1% line /
+  60.3% branch — weakest classes `RegistrationCli` (0%), `EnrollmentResult`
+  (44%), `InMemoryPrerequisiteRegistry` (65%).
+- Added five test classes (`CourseOfferingTest`, `EnrollmentResultTest`,
+  `EnrollmentSnapshotTest`, `InMemoryPrerequisiteRegistryTest`,
+  `RegistrationCliTest`) and extended `EnrollmentServiceTest` (+9),
+  `ConcurrencyTest` (+2: concurrent drops promoting every queued learner
+  exactly once; snapshots never exceeding capacity under concurrent enrolls),
+  and the acceptance runner (+4 checks: ID trimming/case sensitivity,
+  multi-seat promotion chain, mid-queue cancellation, CLI demo smoke).
+
+**Disposition:**
+- **Accepted — one production change driven by a failing test:**
+  `InMemoryPrerequisiteRegistry.meetsPrerequisites` returned `false` for an
+  unknown learner even when the requirement set was empty. An offering with no
+  prerequisites should accept anyone (vacuous truth). Fixed in production,
+  documented in design-spec §3 assumption 4, and covered by
+  `offeringWithoutPrerequisitesAcceptsUnrecordedLearners` and
+  `emptyRequirementSetIsAlwaysMet`.
+- **Edited (three AI-authored test bugs corrected during verification):**
+  `L6` was used in a multi-seat test but never registered as eligible in the
+  shared test registry; the enum-contract test compared `List<String>` to
+  `List<EnrollmentOutcome>` (typed `equals` can never match — mapped to
+  `Enum::name`); the CLI `status` test expected a seeded snapshot, but `status`
+  intentionally runs on a fresh service (expectation corrected to the actual
+  unseeded behavior rather than changing the CLI).
+- **Rejected:** covering the CLI's `System.exit(2)` argument-error paths in
+  process — doing so would terminate the test JVM or require deprecated
+  `SecurityManager` machinery; the tradeoff is documented instead.
+
+**Files/decisions informed:** `scripts/coverage.sh` (new),
+`InMemoryPrerequisiteRegistry.java`, five new test classes, three extended
+test classes, `docs/design-spec.md` §3, `README.md`, `.gitignore`
+(`coverage/`).
+
+**Verification:** 62/62 JUnit tests, 16/16 acceptance checks, demo unchanged,
+coverage re-measured (evidence below).
+
+---
+
 ## Verification evidence
 
-### Post-migration (current): Java 25 + JUnit 6.1.3
+### Current: after Activity 6 (coverage increase)
+
+Executed with Corretto 25.0.5.1 LTS; all runs green:
+
+| Command | Result |
+|---|---|
+| `./scripts/test.sh` | **62/62 JUnit tests** (was 24), checksum OK (6.1.3) |
+| `./scripts/acceptance.sh` | **16/16 acceptance checks** (was 12) |
+| `./scripts/demo.sh` | unchanged end-to-end output |
+| `./scripts/coverage.sh` | JaCoCo 0.8.16, checksum OK |
+
+Coverage before/after (JaCoCo, line coverage):
+
+| Class | Before | After |
+|---|---|---|
+| `EnrollmentService` | 98.0% | **100.0%** |
+| `RegistrationCli` | 0.0% | **84.0%** |
+| `EnrollmentResult` | 44.4% | **100.0%** |
+| `InMemoryPrerequisiteRegistry` | 65.4% | **96.4%** |
+| `EnrollmentSnapshot` | 87.5% | **100.0%** |
+| `CourseOffering` | 100.0% | **100.0%** |
+| **TOTAL (line)** | **59.1%** | **94.6%** |
+| **TOTAL (branch)** | **60.3%** | **93.3%** |
+
+Uncovered remainder: the CLI's `System.exit(2)` argument-error paths (noted
+above under Activity 6) and a handful of defensive `IllegalArgumentException`
+branches in the registry's ID validation.
+
+### Activity 5 evidence: Java 25 + JUnit 6.1.3 migration
 
 Executed with Corretto 25.0.5.1 LTS (`javac 25.0.5.1`, `--release 25`, no
 preview features, `-Xlint:all -Werror` clean):

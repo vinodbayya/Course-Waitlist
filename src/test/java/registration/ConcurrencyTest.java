@@ -151,4 +151,81 @@ class ConcurrencyTest {
         assertEquals(2, snap.enrolledCount());
         assertEquals(List.of("L9"), snap.waitlistedLearners(), "no duplicate queue entries");
     }
+
+    @Test
+    void concurrentDropsPromoteEveryQueuedLearnerExactlyOnce() throws Exception {
+        List<String> enrolledIds = List.of("L1", "L2", "L3", "L4", "L5");
+        List<String> queuedIds = List.of("L6", "L7", "L8", "L9", "L10");
+        List<String> all = new ArrayList<>(enrolledIds);
+        all.addAll(queuedIds);
+
+        InMemoryPrerequisiteRegistry registry = eligibleRegistry(all);
+        EnrollmentService service = new EnrollmentService(
+                new CourseOffering("CS101", CAPACITY, PREREQ), registry);
+        for (String id : enrolledIds) {
+            service.enroll(id);
+        }
+        for (String id : queuedIds) {
+            service.enroll(id); // queue: L6..L10
+        }
+
+        // Every enrolled learner drops concurrently; each drop frees one seat
+        // while at least one candidate remains queued, so every drop must
+        // promote exactly one learner (order is not asserted here).
+        List<java.util.concurrent.Callable<EnrollmentResult>> tasks = enrolledIds.stream()
+                .map(id -> (java.util.concurrent.Callable<EnrollmentResult>) () -> service.drop(id))
+                .toList();
+        List<EnrollmentResult> results = runConcurrently(tasks);
+
+        assertEquals(CAPACITY, results.size());
+        for (EnrollmentResult result : results) {
+            assertEquals(EnrollmentOutcome.DROPPED_AND_PROMOTED, result.outcome(),
+                    "every drop must promote while candidates remain queued");
+        }
+
+        EnrollmentSnapshot snap = service.snapshot();
+        assertEquals(CAPACITY, snap.enrolledCount(), "capacity still respected");
+        assertTrue(snap.waitlistedLearners().isEmpty(), "queue fully drained");
+        assertEquals(queuedIds.stream().sorted().toList(),
+                snap.enrolledLearners().stream().sorted().toList(),
+                "exactly the previously waitlisted learners are enrolled");
+    }
+
+    @Test
+    void concurrentSnapshotsNeverShowMoreThanCapacity() throws Exception {
+        List<String> learnerIds = new ArrayList<>(40);
+        for (int i = 1; i <= 40; i++) {
+            learnerIds.add("S" + i);
+        }
+        InMemoryPrerequisiteRegistry registry = eligibleRegistry(learnerIds);
+        EnrollmentService service = new EnrollmentService(
+                new CourseOffering("CS101", CAPACITY, PREREQ), registry);
+
+        List<Integer> observedCounts = new ArrayList<>();
+        List<java.util.concurrent.Callable<Void>> tasks = new ArrayList<>();
+        for (String id : learnerIds) {
+            tasks.add(() -> {
+                service.enroll(id);
+                return null;
+            });
+        }
+        for (int i = 0; i < 10; i++) {
+            tasks.add(() -> {
+                synchronized (observedCounts) {
+                    observedCounts.add(service.snapshot().enrolledCount());
+                }
+                return null;
+            });
+        }
+
+        runConcurrently(tasks);
+
+        for (int count : observedCounts) {
+            assertTrue(count <= CAPACITY,
+                    "snapshot observed " + count + " enrolled, above capacity " + CAPACITY);
+        }
+        EnrollmentSnapshot snap = service.snapshot();
+        assertEquals(CAPACITY, snap.enrolledCount());
+        assertEquals(40 - CAPACITY, snap.waitlistedCount());
+    }
 }

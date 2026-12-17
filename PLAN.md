@@ -120,7 +120,7 @@ No secrets in prompts. No claim of "AI wrote it" for code written independently,
 | 1 | Scaffold, both test scripts (pinned JAR + checksum) | done |
 | 2 | Models, registry, service, outcomes, snapshot, CLI | done |
 | 3 | Record AI activities in `docs/ai-use-record.md` | done |
-| 4 | Tests; run both suites green | done — 12 acceptance checks, 24 JUnit tests |
+| 4 | Tests; run both suites green | done — 16 acceptance checks, 62 JUnit tests |
 | 5 | CLI demo run, capture output | done |
 | 6 | design-spec, ai-use-record, limitations, README | done |
 

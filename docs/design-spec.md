@@ -54,7 +54,10 @@ enter the queue.
    interprets "enroll only once" as one active registration rather than a
    permanent ban after a historical drop.
 4. Only learners who meet prerequisites at request time can enroll or join the
-   waitlist.
+   waitlist. An offering with an **empty required-prerequisite set** treats
+   every learner as eligible, even one with no registry record at all (vacuous
+   truth) — a rule the expanded test suite forced into the open and which is
+   now applied consistently.
 5. **Promotion policy.** When a seat becomes available, the service examines
    waitlisted learners in FIFO order. Eligibility is revalidated using the
    learner's current prerequisite records.

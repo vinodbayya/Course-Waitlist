@@ -35,6 +35,10 @@ public final class AcceptanceSelfTest {
         check("waitlist cancellation", AcceptanceSelfTest::waitlistCancellation);
         check("concurrent capacity and uniqueness", AcceptanceSelfTest::concurrentCapacityAndUniqueness);
         check("concurrent duplicate requests", AcceptanceSelfTest::concurrentDuplicateRequests);
+        check("learner IDs trimmed and case-sensitive", AcceptanceSelfTest::idsTrimmedAndCaseSensitive);
+        check("multi-seat promotion chain", AcceptanceSelfTest::multiSeatPromotionChain);
+        check("mid-queue cancellation preserves order", AcceptanceSelfTest::midQueueCancellation);
+        check("CLI demo smoke", AcceptanceSelfTest::cliDemoSmoke);
         System.out.println("PASS: " + passed + " acceptance checks.");
     }
 
@@ -238,6 +242,80 @@ public final class AcceptanceSelfTest {
         assertEquals(1L, enrolled, "exactly one registration");
         assertEquals(29L, duplicates, "all others rejected as duplicates");
         assertEquals(List.of("L1"), service.snapshot().enrolledLearners(), "single membership");
+    }
+
+    private static void idsTrimmedAndCaseSensitive() {
+        InMemoryPrerequisiteRegistry registry = registry("L1");
+        registry.recordCompletion("l1", "ALG101");
+        EnrollmentService service = service(registry, 2);
+
+        assertEquals(EnrollmentOutcome.ENROLLED, service.enroll(" L1 ").outcome(), "id trimmed");
+        assertEquals(List.of("L1"), service.snapshot().enrolledLearners(), "stored trimmed");
+        assertEquals(EnrollmentOutcome.ALREADY_ENROLLED, service.enroll("L1").outcome(),
+                "trimmed and untrimmed are the same learner");
+        assertEquals(EnrollmentOutcome.ENROLLED, service.enroll("l1").outcome(),
+                "case-sensitive: l1 != L1");
+        assertEquals(List.of("L1", "l1"), service.snapshot().enrolledLearners(),
+                "distinct learners after case difference");
+        assertEquals(EnrollmentOutcome.DROPPED, service.drop("L1 ").outcome(), "drop trims too");
+        assertEquals(List.of("l1"), service.snapshot().enrolledLearners(),
+                "only l1 remains enrolled");
+    }
+
+    private static void multiSeatPromotionChain() {
+        InMemoryPrerequisiteRegistry registry = registry("L1", "L2", "L3", "L4", "L5", "L6");
+        EnrollmentService service = service(registry, 3);
+        for (String id : List.of("L1", "L2", "L3")) {
+            service.enroll(id);
+        }
+        for (String id : List.of("L4", "L5", "L6")) {
+            service.enroll(id); // queue: L4, L5, L6
+        }
+
+        assertEquals("L4", service.drop("L1").promotedLearnerId(), "first drop, first queued");
+        assertEquals("L5", service.drop("L2").promotedLearnerId(), "second drop, second queued");
+        assertEquals("L6", service.drop("L3").promotedLearnerId(), "third drop, third queued");
+
+        EnrollmentSnapshot snap = service.snapshot();
+        assertEquals(List.of("L4", "L5", "L6"), snap.enrolledLearners(),
+                "all three promotions in FIFO order");
+        assertTrue(snap.waitlistedLearners().isEmpty(), "queue drained");
+        assertEquals(0, snap.availableSeats(), "capacity still respected");
+    }
+
+    private static void midQueueCancellation() {
+        InMemoryPrerequisiteRegistry registry = registry("L1", "L2", "L3", "L4");
+        EnrollmentService service = service(registry, 1);
+        service.enroll("L1"); // only seat
+        for (String id : List.of("L2", "L3", "L4")) {
+            service.enroll(id); // queue: L2, L3, L4
+        }
+
+        assertEquals(EnrollmentOutcome.WAITLIST_CANCELLED, service.drop("L3").outcome(),
+                "cancel the middle entry");
+        assertEquals(List.of("L2", "L4"), service.snapshot().waitlistedLearners(),
+                "remaining entries keep relative order");
+
+        assertEquals("L2", service.drop("L1").promotedLearnerId(), "head still promoted first");
+        assertEquals(List.of("L4"), service.snapshot().waitlistedLearners(),
+                "L4 untouched behind the cancelled entry");
+    }
+
+    private static void cliDemoSmoke() {
+        java.io.ByteArrayOutputStream buffer = new java.io.ByteArrayOutputStream();
+        java.io.PrintStream original = System.out;
+        try (java.io.PrintStream replacement =
+                     new java.io.PrintStream(buffer, true, java.nio.charset.StandardCharsets.UTF_8)) {
+            System.setOut(replacement);
+            RegistrationCli.main(new String[] {"demo"});
+        } finally {
+            System.setOut(original);
+        }
+        String out = buffer.toString(java.nio.charset.StandardCharsets.UTF_8);
+        assertTrue(out.contains("WAITLISTED"), "demo shows waitlist path");
+        assertTrue(out.contains("DROPPED_AND_PROMOTED(CARA)"), "demo shows promotion");
+        assertTrue(out.contains("WAITLIST_CANCELLED"), "demo shows cancellation");
+        assertTrue(out.contains("final state"), "demo runs to completion");
     }
 
     // --- helpers ------------------------------------------------------------

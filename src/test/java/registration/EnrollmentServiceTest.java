@@ -285,6 +285,130 @@ class EnrollmentServiceTest {
         assertEquals(List.of(L1), service.snapshot().enrolledLearners());
     }
 
+    // --- Boundary normalization and case sensitivity ------------------------
+
+    @Test
+    void learnerIdsAreTrimmedAtTheBoundary() {
+        assertEquals(EnrollmentOutcome.ENROLLED, service.enroll("  L1  ").outcome());
+        assertEquals(List.of("L1"), service.snapshot().enrolledLearners(),
+                "trimmed ID is the stored identity");
+        assertEquals(EnrollmentOutcome.ALREADY_ENROLLED, service.enroll("L1").outcome(),
+                "trimmed and untrimmed requests are the same learner");
+
+        service.enroll(L2);
+        assertEquals(EnrollmentOutcome.DROPPED, service.drop(" L1 ").outcome(),
+                "drop also trims");
+        assertEquals(List.of(L2), service.snapshot().enrolledLearners());
+    }
+
+    @Test
+    void learnerIdsAreCaseSensitive() {
+        registry.recordCompletion("l1", "ALG101");
+        service.enroll(L1);
+
+        assertEquals(EnrollmentOutcome.ENROLLED, service.enroll("l1").outcome(),
+                "\"l1\" is a different learner from \"L1\"");
+        assertEquals(List.of(L1, "l1"), service.snapshot().enrolledLearners());
+    }
+
+    // --- Offerings without prerequisites ------------------------------------
+
+    @Test
+    void offeringWithoutPrerequisitesAcceptsUnrecordedLearners() {
+        EnrollmentService open = new EnrollmentService(new CourseOffering("OPEN", 1, Set.of()), registry);
+        assertEquals(EnrollmentOutcome.ENROLLED, open.enroll("NEVER-RECORDED").outcome(),
+                "empty requirement set is met by any learner");
+    }
+
+    @Test
+    void ineligibleLearnerIsNotQueuedEvenWhenFull() {
+        service.enroll(L1);
+        service.enroll(L2);
+        registry.removeCompletion(L3, "ALG101");
+
+        assertEquals(EnrollmentOutcome.PREREQUISITE_NOT_MET, service.enroll(L3).outcome());
+        EnrollmentSnapshot snap = service.snapshot();
+        assertEquals(List.of(L1, L2), snap.enrolledLearners(), "no mutation");
+        assertTrue(snap.waitlistedLearners().isEmpty(), "ineligible learner never queued");
+    }
+
+    // --- Multi-seat and queue-position scenarios ----------------------------
+
+    @Test
+    void multipleDropsPromoteInFifoOrderAcrossSeats() {
+        registry.recordCompletion("L6", "ALG101"); // shared registry seeds L1..L5 only
+        EnrollmentService three = serviceWithCapacity(3);
+        three.enroll(L1);
+        three.enroll(L2);
+        three.enroll(L3);
+        three.enroll(L4);
+        three.enroll(L5);
+        three.enroll("L6"); // queue: L4, L5, L6
+
+        assertEquals(L4, three.drop(L1).promotedLearnerId());
+        assertEquals(L5, three.drop(L2).promotedLearnerId());
+        assertEquals("L6", three.drop(L3).promotedLearnerId());
+
+        EnrollmentSnapshot snap = three.snapshot();
+        assertEquals(List.of(L4, L5, "L6"), snap.enrolledLearners());
+        assertTrue(snap.waitlistedLearners().isEmpty());
+        assertEquals(0, snap.availableSeats());
+    }
+
+    @Test
+    void cancellingMiddleOfQueuePreservesRelativeOrder() {
+        EnrollmentService one = serviceWithCapacity(1);
+        one.enroll(L1);
+        one.enroll(L2);
+        one.enroll(L3);
+        one.enroll(L4); // queue: L2, L3, L4
+
+        assertEquals(EnrollmentOutcome.WAITLIST_CANCELLED, one.drop(L3).outcome());
+        assertEquals(List.of(L2, L4), one.snapshot().waitlistedLearners(),
+                "remaining entries keep relative order");
+
+        assertEquals(L2, one.drop(L1).promotedLearnerId());
+        assertEquals(List.of(L4), one.snapshot().waitlistedLearners());
+    }
+
+    @Test
+    void cancelledWaitlistedLearnerCanTakeAFreedSeatDirectly() {
+        EnrollmentService one = serviceWithCapacity(1);
+        one.enroll(L1);
+        one.enroll(L2); // queue: L2
+        one.drop(L2);   // cancel queue entry
+        one.drop(L1);   // seat freed, queue empty -> vacant
+
+        assertEquals(EnrollmentOutcome.ENROLLED, one.enroll(L2).outcome(),
+                "learner takes the vacant seat instead of re-queueing");
+        assertEquals(List.of(L2), one.snapshot().enrolledLearners());
+    }
+
+    // --- Failure and accessor behavior --------------------------------------
+
+    @Test
+    void registryFailureDuringEnrollPropagatesWithoutMutation() {
+        FlakyRegistry flaky = new FlakyRegistry(registry);
+        EnrollmentService failing =
+                new EnrollmentService(new CourseOffering("CS101", 2, PREREQ), flaky);
+        flaky.fail = true;
+
+        assertThrows(IllegalStateException.class, () -> failing.enroll(L1));
+        EnrollmentSnapshot snap = failing.snapshot();
+        assertTrue(snap.enrolledLearners().isEmpty(), "no partial enrollment");
+        assertTrue(snap.waitlistedLearners().isEmpty(), "no queue entry");
+    }
+
+    @Test
+    void offeringAccessorReturnsTheConfiguredOffering() {
+        CourseOffering offering = new CourseOffering("CS101", 2, PREREQ);
+        EnrollmentService configured = new EnrollmentService(offering, registry);
+
+        assertEquals(offering, configured.offering());
+        assertEquals(2, configured.offering().capacity());
+        assertEquals(PREREQ, configured.offering().requiredPrerequisites());
+    }
+
     // --- Snapshots and offering validation ----------------------------------
 
     @Test

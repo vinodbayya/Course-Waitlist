@@ -27,7 +27,7 @@ From this directory:
 Compiles the production sources and the JUnit 6 test suite with the project
 JDK, verifies the pinned `lib/junit-platform-console-standalone-6.1.3.jar`
 against a pinned SHA-256 checksum (downloading it from Maven Central if
-missing), and executes 24 JUnit tests. Exits non-zero if compilation or any
+missing), and executes 62 JUnit tests. Exits non-zero if compilation or any
 test fails. The jar is not committed; `.gitignore` excludes it.
 
 Zero-dependency alternative (no downloads, plain `javac` only):
@@ -36,8 +36,20 @@ Zero-dependency alternative (no downloads, plain `javac` only):
 ./scripts/acceptance.sh
 ```
 
-Executes 12 acceptance checks covering the same behaviors, including the two
+Executes 16 acceptance checks covering the same behaviors, including the two
 concurrency checks.
+
+## Measure coverage
+
+```sh
+./scripts/coverage.sh
+```
+
+Runs the JUnit suite under a pinned, checksum-verified JaCoCo 0.8.16 agent and
+prints a per-class line/branch coverage summary (HTML report in
+`coverage/report.html`). Current result: **94.6% line / 93.3% branch** (the
+uncovered remainder is the CLI's `System.exit(2)` argument-error paths, which
+cannot be exercised in-process from tests).
 
 ## Run the demonstration
 
@@ -64,6 +76,7 @@ java -cp build registration.RegistrationCli status
 scripts/common.sh       shared JDK 25+ resolution (JAVA_HOME / java_home / PATH)
 scripts/test.sh         JUnit 6 runner (pinned + checksummed jar)
 scripts/acceptance.sh   dependency-free acceptance runner
+scripts/coverage.sh     JaCoCo coverage measurement (pinned + checksummed jars)
 scripts/demo.sh         CLI demonstration
 src/main/java/registration/   production sources
 src/test/java/registration/   JUnit suite + dependency-free acceptance runner
@@ -90,8 +103,9 @@ PLAN.md                approved implementation plan
 
 ## Verification
 
-- `./scripts/test.sh` — 24/24 JUnit tests pass.
-- `./scripts/acceptance.sh` — 12/12 acceptance checks pass.
+- `./scripts/test.sh` — 62/62 JUnit tests pass.
+- `./scripts/acceptance.sh` — 16/16 acceptance checks pass.
+- `./scripts/coverage.sh` — 94.6% line / 93.3% branch coverage.
 - `./scripts/demo.sh` — scripted end-to-end demonstration.
 
 See `docs/ai-use-record.md` for the recorded prompts, AI dispositions
