@@ -20,11 +20,6 @@ CLI_SHA256="1f2a806225623fbd9f53d1ee0e42a6975323de0adebe01c12fc464ed147d756a"
 AGENT_URL="https://repo.maven.apache.org/maven2/org/jacoco/org.jacoco.agent/${JACOCO_VERSION}/org.jacoco.agent-${JACOCO_VERSION}-runtime.jar"
 CLI_URL="https://repo.maven.apache.org/maven2/org/jacoco/org.jacoco.cli/${JACOCO_VERSION}/org.jacoco.cli-${JACOCO_VERSION}-nodeps.jar"
 
-sha256_of() {
-  if command -v shasum >/dev/null 2>&1; then shasum -a 256 "$1" | awk '{print $1}'
-  else sha256sum "$1" | awk '{print $1}'; fi
-}
-
 fetch() { # url dest expected_sha256
   if [[ ! -f "$2" ]]; then
     echo "Downloading $(basename "$2")..."
@@ -45,6 +40,9 @@ fetch() { # url dest expected_sha256
 fetch "$AGENT_URL" "$AGENT_JAR" "$AGENT_SHA256"
 fetch "$CLI_URL" "$CLI_JAR" "$CLI_SHA256"
 
+# Pinned JUnit jar: same download + checksum gate as scripts/test.sh.
+ensure_junit_jar
+
 BUILD_DIR="$(mktemp -d)"
 trap 'rm -rf "$BUILD_DIR"' EXIT
 mkdir -p coverage
@@ -53,13 +51,13 @@ echo "Compiling with $("$JAVAC" -version 2>&1)..."
 find src/main/java -name '*.java' > "$BUILD_DIR/main-sources.txt"
 "$JAVAC" --release 25 -Xlint:all -Werror -d "$BUILD_DIR/classes" @"$BUILD_DIR/main-sources.txt"
 find src/test/java -name '*.java' > "$BUILD_DIR/test-sources.txt"
-"$JAVAC" --release 25 -Xlint:all \
-  -cp "$BUILD_DIR/classes:lib/junit-platform-console-standalone-6.1.3.jar" \
+"$JAVAC" --release 25 -Xlint:all -Werror \
+  -cp "$BUILD_DIR/classes:$JUNIT_JAR" \
   -d "$BUILD_DIR/test-classes" @"$BUILD_DIR/test-sources.txt"
 
 echo "Running JUnit suite under the JaCoCo agent..."
 "$JAVA" -javaagent:"$AGENT_JAR"=destfile="$BUILD_DIR/jacoco.exec",output=file \
-  -jar lib/junit-platform-console-standalone-6.1.3.jar execute \
+  -jar "$JUNIT_JAR" execute \
   --class-path "$BUILD_DIR/classes:$BUILD_DIR/test-classes" \
   --scan-class-path --disable-ansi-colors > "$BUILD_DIR/junit.out" 2>&1 \
   || { cat "$BUILD_DIR/junit.out"; exit 1; }

@@ -448,6 +448,200 @@ class EnrollmentServiceTest {
         assertEquals(1, snap.availableSeats(), "seat stays open; caller saw the error");
     }
 
+    // --- Failure recovery: open seat with non-empty queue (F2) ---------------
+
+    @Test
+    void openSeatAfterFailedPromotionIsFilledFromQueueBeforeNewcomers() {
+        FlakyRegistry flaky = new FlakyRegistry(registry);
+        EnrollmentService recovering = new EnrollmentService(new CourseOffering("CS101", 2, PREREQ), flaky);
+        recovering.enroll(L1);
+        recovering.enroll(L2);
+        recovering.enroll(L3); // queue: L3
+        recovering.enroll(L4); // queue: L3, L4
+
+        flaky.fail = true;
+        assertThrows(IllegalStateException.class, () -> recovering.drop(L1));
+        // Anomalous state: enrolled [L2], queue [L3, L4], one seat open.
+        flaky.fail = false; // registry recovers
+
+        assertEquals(EnrollmentOutcome.ALREADY_WAITLISTED, recovering.enroll(L3).outcome(),
+                "queued head keeps its place (duplicate check precedes self-heal)");
+        assertEquals(EnrollmentOutcome.WAITLISTED, recovering.enroll(L5).outcome(),
+                "newcomer must not take the open seat ahead of the queue");
+
+        EnrollmentSnapshot snap = recovering.snapshot();
+        assertEquals(List.of(L2, L3), snap.enrolledLearners(),
+                "queue head promoted into the open seat");
+        assertEquals(List.of(L4, L5), snap.waitlistedLearners(),
+                "FIFO order preserved for the remainder");
+    }
+
+    @Test
+    void openSeatIsTakenByNewcomerOnlyAfterQueueDrainedOfIneligibleHeads() {
+        FlakyRegistry flaky = new FlakyRegistry(registry);
+        EnrollmentService recovering = new EnrollmentService(new CourseOffering("CS101", 2, PREREQ), flaky);
+        recovering.enroll(L1);
+        recovering.enroll(L2);
+        recovering.enroll(L3); // queue: L3
+
+        registry.removeCompletion(L3, "ALG101"); // head will be ineligible
+        flaky.fail = true;
+        assertThrows(IllegalStateException.class, () -> recovering.drop(L1));
+        flaky.fail = false;
+
+        // Self-heal removes the ineligible head, then the newcomer may take
+        // the genuinely vacant seat.
+        assertEquals(EnrollmentOutcome.ENROLLED, recovering.enroll(L4).outcome(),
+                "ineligible head removed first, seat then open to an eligible newcomer");
+        EnrollmentSnapshot snap = recovering.snapshot();
+        assertEquals(List.of(L2, L4), snap.enrolledLearners());
+        assertTrue(snap.waitlistedLearners().isEmpty(), "ineligible head permanently removed");
+    }
+
+    // --- Boundary Unicode behavior (F7/D4) ----------------------------------
+
+    @Test
+    void unicodeWhitespaceOnlyIdsAreRejectedLikeAsciiBlanks() {
+        // strip() removes U+3000 (ideographic space) and U+0085, matching the
+        // isBlank() semantics used by CourseOffering and the registry.
+        assertEquals(EnrollmentOutcome.INVALID_REQUEST, service.enroll("\u3000").outcome(),
+                "Unicode whitespace-only ID is blank at the service boundary");
+        assertEquals(EnrollmentOutcome.INVALID_REQUEST, service.drop("\u3000").outcome());
+        EnrollmentSnapshot snap = service.snapshot();
+        assertTrue(snap.enrolledLearners().isEmpty());
+        assertTrue(snap.waitlistedLearners().isEmpty());
+    }
+
+    @Test
+    void nonBreakingSpacePrefixedIdIsADistinctLearnerCharacterization() {
+        // U+00A0 is NOT Java whitespace: not stripped, not blank — a distinct
+        // identity at every boundary. Pinned so a future strip()/isBlank()
+        // change is a conscious decision, not an accident.
+        registry.recordCompletion("\u00A0L1", "ALG101");
+        assertEquals(EnrollmentOutcome.ENROLLED, service.enroll("\u00A0L1").outcome());
+        assertEquals(EnrollmentOutcome.ENROLLED, service.enroll(L1).outcome());
+        assertEquals(List.of("\u00A0L1", L1), service.snapshot().enrolledLearners(),
+                "NBSP-prefixed ID and plain ID are different learners");
+    }
+
+    // --- Multiple ineligible heads in one traversal --------------------------
+
+    @Test
+    void multipleConsecutiveIneligibleHeadsAreRemovedInOneTraversal() {
+        EnrollmentService one = serviceWithCapacity(1);
+        one.enroll(L1); // only seat
+        one.enroll(L2);
+        one.enroll(L3);
+        one.enroll(L4); // queue: L2, L3, L4
+        registry.removeCompletion(L2, "ALG101");
+        registry.removeCompletion(L3, "ALG101");
+
+        EnrollmentResult result = one.drop(L1);
+        assertEquals(EnrollmentOutcome.DROPPED_AND_PROMOTED, result.outcome());
+        assertEquals(L4, result.promotedLearnerId(), "walks past two ineligible heads");
+
+        EnrollmentSnapshot snap = one.snapshot();
+        assertEquals(List.of(L4), snap.enrolledLearners());
+        assertTrue(snap.waitlistedLearners().isEmpty(), "both ineligible heads removed");
+    }
+
+    // --- Check ordering: duplicate before eligibility ------------------------
+
+    @Test
+    void duplicateCheckPrecedesEligibilityCheckForLapsedWaitlistedLearner() {
+        service.enroll(L1);
+        service.enroll(L2);
+        service.enroll(L3); // queue: L3
+        registry.removeCompletion(L3, "ALG101"); // lapses while queued
+
+        assertEquals(EnrollmentOutcome.ALREADY_WAITLISTED, service.enroll(L3).outcome(),
+                "duplicate short-circuit runs before the eligibility check");
+        assertEquals(List.of(L3), service.snapshot().waitlistedLearners(),
+                "queue entry preserved, not converted to PREREQUISITE_NOT_MET");
+    }
+
+    @Test
+    void duplicateCheckPrecedesEligibilityLookupEvenWhenRegistryFails() {
+        FlakyRegistry flaky = new FlakyRegistry(registry);
+        EnrollmentService failing = new EnrollmentService(new CourseOffering("CS101", 2, PREREQ), flaky);
+        failing.enroll(L1);
+        flaky.fail = true;
+
+        assertEquals(EnrollmentOutcome.ALREADY_ENROLLED, failing.enroll(L1).outcome(),
+                "duplicate must short-circuit without consulting the registry");
+        assertEquals(EnrollmentOutcome.NOT_ENROLLED, failing.drop("L9").outcome(),
+                "unknown drop short-circuits before the promotion lookup too");
+    }
+
+    // --- Eligibility is evaluated at enrollment/promotion only ---------------
+
+    @Test
+    void dropOfIneligibleEnrolledLearnerStillDrops() {
+        service.enroll(L1);
+        service.enroll(L2);
+        registry.removeCompletion(L1, "ALG101"); // regression after enrollment
+
+        assertEquals(EnrollmentOutcome.DROPPED, service.drop(L1).outcome(),
+                "drop never re-checks eligibility (spec: enrollment/promotion only)");
+        assertEquals(List.of(L2), service.snapshot().enrolledLearners());
+    }
+
+    @Test
+    void cancelOfIneligibleWaitlistedLearnerStillCancels() {
+        service.enroll(L1);
+        service.enroll(L2);
+        service.enroll(L3); // queue: L3
+        registry.removeCompletion(L3, "ALG101");
+
+        assertEquals(EnrollmentOutcome.WAITLIST_CANCELLED, service.drop(L3).outcome(),
+                "cancellation must not consult eligibility, or an ineligible entry could never leave");
+        assertTrue(service.snapshot().waitlistedLearners().isEmpty());
+        assertEquals(0, service.snapshot().availableSeats(), "capacity unaffected");
+    }
+
+    @Test
+    void dropAfterIneligibleRemovalReturnsNotEnrolled() {
+        EnrollmentService one = serviceWithCapacity(1);
+        one.enroll(L1);
+        one.enroll(L2);
+        registry.removeCompletion(L2, "ALG101");
+        one.drop(L1); // L2 removed as an ineligible head
+
+        assertEquals(EnrollmentOutcome.NOT_ENROLLED, one.drop(L2).outcome(),
+                "learner removed during promotion is unknown to the service now");
+        assertTrue(one.snapshot().waitlistedLearners().isEmpty());
+    }
+
+    // --- Hardening: reentering registry (D3) --------------------------------
+
+    @Test
+    void reenteringRegistryCannotPushEnrolledPastCapacity() {
+        // Exotic but unfenced: a registry that calls back into the service
+        // during the promotion lookup (the intrinsic lock is reentrant, so the
+        // callback succeeds). The capacity re-check after the external lookup
+        // must keep the invariant even then.
+        registry.recordCompletion("L9", "ALG101");
+        ReentrantRegistry reentrant = new ReentrantRegistry(registry);
+        EnrollmentService service = new EnrollmentService(new CourseOffering("CS101", 2, PREREQ), reentrant);
+        service.enroll(L1);
+        service.enroll(L2);
+        service.enroll(L3); // queue: L3
+        reentrant.service = service; // armed only now: seeding lookups are plain
+
+        service.drop(L1); // lookup reenters the service exactly once
+
+        EnrollmentSnapshot snap = service.snapshot();
+        assertTrue(snap.enrolledCount() <= 2,
+                "capacity must hold against a reentering registry: " + snap);
+        assertEquals(List.of(L2, L3), snap.enrolledLearners(),
+                "inner self-heal promoted L3; the outer walk must not add a fourth");
+        assertEquals(List.of("L9"), snap.waitlistedLearners(),
+                "reentrant newcomer restored to the queue, never lost");
+        for (String id : snap.enrolledLearners()) {
+            assertTrue(!snap.waitlistedLearners().contains(id), "no dual membership: " + id);
+        }
+    }
+
     /** Delegating registry whose lookups can be made to fail on demand. */
     private static final class FlakyRegistry implements PrerequisiteRegistry {
         private final InMemoryPrerequisiteRegistry delegate;
@@ -461,6 +655,30 @@ class EnrollmentServiceTest {
         public boolean meetsPrerequisites(String learnerId, Set<String> requiredPrerequisites) {
             if (fail) {
                 throw new IllegalStateException("prerequisite lookup unavailable");
+            }
+            return delegate.meetsPrerequisites(learnerId, requiredPrerequisites);
+        }
+    }
+
+    /**
+     * Registry that reenters the service from inside the first promotion-time
+     * lookup (single-shot), modeling the exotic misbehaving implementation the
+     * capacity re-check hardens against.
+     */
+    private static final class ReentrantRegistry implements PrerequisiteRegistry {
+        private final InMemoryPrerequisiteRegistry delegate;
+        volatile EnrollmentService service;
+        boolean reentered;
+
+        ReentrantRegistry(InMemoryPrerequisiteRegistry delegate) {
+            this.delegate = delegate;
+        }
+
+        @Override
+        public boolean meetsPrerequisites(String learnerId, Set<String> requiredPrerequisites) {
+            if (service != null && !reentered) {
+                reentered = true;
+                service.enroll("L9"); // same thread: the reentrant lock admits it
             }
             return delegate.meetsPrerequisites(learnerId, requiredPrerequisites);
         }

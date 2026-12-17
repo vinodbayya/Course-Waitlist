@@ -61,6 +61,12 @@ public final class EnrollmentService {
      * <p>Idempotent for active memberships: repeat requests return
      * {@link EnrollmentOutcome#ALREADY_ENROLLED} or
      * {@link EnrollmentOutcome#ALREADY_WAITLISTED} without mutating state.</p>
+     *
+     * <p>When a seat is open while the queue is non-empty (only reachable
+     * after a failed promotion lookup), eligible queue heads are drained first,
+     * so a new request never bypasses the queue. If that drain's eligibility
+     * lookup throws, the exception propagates with the same partial-walk
+     * semantics as {@link #drop(String)}.</p>
      */
     public synchronized EnrollmentResult enroll(String learnerId) {
         String id = normalize(learnerId);
@@ -75,6 +81,13 @@ public final class EnrollmentService {
         }
         if (!prerequisiteRegistry.meetsPrerequisites(id, offering.requiredPrerequisites())) {
             return EnrollmentResult.of(EnrollmentOutcome.PREREQUISITE_NOT_MET);
+        }
+        // Self-heal: an open seat alongside a non-empty queue can only exist
+        // after a failed promotion lookup (see drop). Drain eligible heads
+        // first so a new request can never jump the queue; with an empty queue
+        // this is a no-op and behavior is unchanged.
+        if (!waitlist.isEmpty() && enrolled.size() < offering.capacity()) {
+            promoteFromWaitlist();
         }
         if (enrolled.size() < offering.capacity()) {
             enrolled.add(id);
@@ -139,28 +152,47 @@ public final class EnrollmentService {
      *         (queue empty or no eligible candidate remains)
      */
     private String promoteFromWaitlist() {
+        // Capacity term at the top is defense-in-depth: by invariant a seat is
+        // always open when this is called (drop just freed one, enroll checked).
         while (enrolled.size() < offering.capacity() && !waitlist.isEmpty()) {
             String head = waitlist.peekFirst();
             // Evaluate before removing: a throwing lookup must leave the candidate queued.
             boolean eligible = prerequisiteRegistry.meetsPrerequisites(head, offering.requiredPrerequisites());
+            // The lookup is an external call and the monitor is reentrant: a
+            // registry that calls back into the service could have drained or
+            // restructured the queue under us. Only touch the queue while our
+            // candidate is still at its head — otherwise re-evaluate.
+            if (!head.equals(waitlist.peekFirst())) {
+                continue;
+            }
             if (!eligible) {
                 // Ineligible at promotion time: permanently removed from this queue.
                 waitlist.removeFirst();
                 continue;
             }
             waitlist.removeFirst();
-            enrolled.add(head);
-            return head;
+            // Defense-in-depth: with the head guard above, reaching here with
+            // a full seat would require the queue to be untouched while a
+            // reentrant call filled the seat — keep the check so capacity can
+            // never be exceeded even if that assumption ever breaks.
+            if (enrolled.size() < offering.capacity()) {
+                enrolled.add(head);
+                return head;
+            }
+            waitlist.addFirst(head);
+            return null;
         }
         return null;
     }
 
-    /** @return the trimmed ID, or {@code null} when the input is null/blank */
+    /** @return the stripped ID, or {@code null} when the input is null/blank */
     private static String normalize(String learnerId) {
         if (learnerId == null) {
             return null;
         }
-        String trimmed = learnerId.trim();
-        return trimmed.isEmpty() ? null : trimmed;
+        // strip() (Unicode whitespace) matches isBlank() used by the offering
+        // and registry validators, so all boundaries agree on "blank".
+        String stripped = learnerId.strip();
+        return stripped.isEmpty() ? null : stripped;
     }
 }

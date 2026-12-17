@@ -2,6 +2,7 @@ package registration;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -80,5 +81,36 @@ class InMemoryPrerequisiteRegistryTest {
         registry.recordCompletion("L1", "ALG101"); // set semantics, no duplicate state
 
         assertTrue(registry.meetsPrerequisites("L1", Set.of("ALG101")));
+    }
+
+    @Test
+    void recordCompletionsRejectsBlankElementWithoutPartialMutation() {
+        // LinkedHashSet pins iteration order: the valid element is offered
+        // first, so a lazy validator would persist it before throwing (the
+        // defect this test guards against).
+        Set<String> mixed = new java.util.LinkedHashSet<>(List.of("ALG101", " "));
+
+        assertThrows(IllegalArgumentException.class,
+                () -> registry.recordCompletions("L1", mixed));
+        assertFalse(registry.meetsPrerequisites("L1", Set.of("ALG101")),
+                "caller saw an exception: no element may have been persisted");
+    }
+
+    @Test
+    void recordCompletionsRejectsNullSet() {
+        assertThrows(IllegalArgumentException.class,
+                () -> registry.recordCompletions("L1", null));
+        assertFalse(registry.meetsPrerequisites("L1", Set.of("ALG101")));
+    }
+
+    @Test
+    void removeCompletionRejectsNullOrBlankPrerequisiteId() {
+        // Same IAE contract as every other entry point (was a raw NPE).
+        assertThrows(IllegalArgumentException.class,
+                () -> registry.removeCompletion("L1", null));
+        assertThrows(IllegalArgumentException.class,
+                () -> registry.removeCompletion("L1", " "));
+        assertThrows(IllegalArgumentException.class,
+                () -> registry.removeCompletion(null, "ALG101"));
     }
 }

@@ -238,9 +238,158 @@ coverage re-measured (evidence below).
 
 ---
 
+## Activity 7 — Independent senior code review (fresh context)
+
+**Setup:** to avoid the implementing conversation reviewing its own
+decisions, the review was delegated to a **fresh-context subagent with no
+memory of the implementation**, instructed to work read-only (no file
+modifications, no commits). The prompt was the full review brief: act as an
+independent Senior/Staff Java Engineer; review areas A–G (business
+correctness, state invariants, concurrency, domain/API design, automated
+testing, Java 25 quality, build & reproducibility); output a P0–P3 findings
+table with file/line, impact, smallest fix and confirmation status per
+finding, plus an acceptance-criteria coverage matrix, missing test scenarios,
+concurrency-risk and architecture assessments, and a PASS / PASS WITH ISSUES /
+FAIL verdict; distinguish real defects from preferences; do not invent bugs.
+
+**Findings (reviewer's IDs):** verdict **PASS WITH ISSUES, no P0** — core
+state machine correct against all ten business rules.
+
+| ID | Sev | Finding |
+|---|---|---|
+| F1 | P1 | `scripts/common.sh` `_java_major` sed captured the *last* version component (`javac 25.0.5.1` → `1`; `javac 1.8.0_411` → `411`, a false-accept of JDK 8). The Linux/`JAVA_HOME` path the script exists for was broken; masked on macOS because the `java_home` branch never calls it. Independently confirmed by the implementer earlier in the same session (empirical `sed` probes). |
+| F2 | P2 | After a failed promotion lookup ("open seat + non-empty queue"), a new `enroll` jumped the queue while the queued head got `ALREADY_WAITLISTED` and starved. |
+| F3 | P2 | `coverage.sh` neither downloaded nor checksummed the JUnit jar it executes (fresh clone failed; integrity gap vs `test.sh`). |
+| F4 | P2 | Acceptance runner's javadoc/README claimed "every acceptance criterion" but lacked rule 7 (vacant seat), failure semantics, concurrent drops, snapshot immutability. |
+| F5 | P2 | Concurrency tests were single-verb only: no mixed enroll+drop, no concurrent duplicate drop, no registry-mutation-during-promotion. |
+| F6–F13 | P3 | Test compile lacked `-Werror`; `trim()` vs `isBlank()` inconsistency; `EnrollmentResult` canonical constructor bypassed factory invariants; `EnrollmentSnapshot` accepted negative capacity; PATH branch could pair `javac`/`java` from different JDKs; stale PLAN tree; incomplete coverage-remainder claim + dead `while` capacity term; "enroll only once" interpretation needs brief-level confirmation. |
+
+The reviewer also empirically re-verified recorded evidence unprompted (all
+3 pinned SHA-256 checksums, the 62/16 counts, and the coverage CSV totals
+matching README's 94.6%/93.3%), and produced a 26-row acceptance-criteria
+coverage matrix (24 covered, AC8/AC16/AC17/AC18/AC19/AC20/AC22/AC24 JUnit-only,
+AC26 uncovered).
+
+**Disposition:** see Activity 9 (triage).
+
+---
+
+## Activity 8 — Adversarial test-scenario review (fresh context)
+
+**Setup:** a second fresh-context, read-only subagent asked to think as an
+adversarial QA engineer — not code quality, but *"how could this break, and
+what test would expose it"* across eleven scenarios (eligibility change before
+promotion, repeated drops, capacity races, duplicate requests, cancellation
+targeting, one-seat/one-promotion, empty queue, snapshot mutation, exception
+paths and recovery, ID handling, plus anything the existing suite misses).
+Each answer had to state reachability, existing coverage (naming the test),
+a concrete given/when/then with exact assertions, and an explicit *"no defect
+is possible here, because…"* where true — so the reviewer could not pad with
+invented bugs.
+
+**Findings (reviewer's IDs):**
+
+- **D1** (= senior F2): the failure-recovery state lets a newcomer bypass the
+  queue while the head starves; *zero tests issue any request after a failed
+  promotion* — the entire recovery path was untested. Rated as their top
+  (P0-test) gap; both reviewers independently proposed the same regression
+  test as highest value.
+- **D2** (independently converging with the implementer's own earlier P2):
+  `recordCompletions("L1", Set.of("A"," "))` persisted `"A"` then threw —
+  exception with partial mutation; their test fails against the then-current
+  code.
+- **D3** (exotic): a registry reentering the service during the promotion
+  lookup could push enrolled to `capacity + 1` (capacity checked before the
+  external call, not re-validated after).
+- **D4** (borderline): `trim()` vs `strip()` — NBSP/ideographic-space IDs as
+  split-brain identities.
+- **Blind spots:** no mixed-outcome concurrency, no eligibility mutation during
+  races, no request-after-failure; plus smaller gaps (consecutive ineligible
+  heads, `CourseOffering` blank/null prerequisite entries, `coverage.sh`
+  JUnit checksum, CLI `drop <unknown>`).
+- **Explicitly cleared** (defect could not be constructed): enroll/enroll
+  capacity races, duplicate suppression, cancel targeting, one-seat/one-
+  promotion atomicity, snapshot immutability/linearizability, ID normalization
+  under the monitor — "the single intrinsic monitor covers every
+  check-and-act pair with no intervening monitor-releasing call."
+
+**Disposition:** see Activity 9 (triage).
+
+---
+
+## Activity 9 — Triage and fix cycle
+
+**Triage decisions (user):** fix **everything** in the unified findings
+table; fix the F2 queue-jump by **promote-first in `enroll`**; keep the
+one-*active*-membership reading of "enroll only once" and defend it (F13: no
+code change).
+
+**Fixes applied (smallest change + regression test each):**
+
+| Finding | Fix |
+|---|---|
+| F1 (P1) | `_java_major` → `sed -E 's/^[^0-9]*([0-9]+).*/\1/'` plus `_assert_java_major_parser()` smoke test run by every script (pins `25.0.5.1`→25, `17.0.9`→17, `1.8.0_411`→1, `25`→25) so the parser cannot regress silently. |
+| F2/D1 | `enroll` self-heals: when the queue is non-empty and a seat is open (only reachable after a failed lookup), eligible heads are drained *before* the caller is evaluated; duplicate check still precedes it; eligibility check still precedes it (so ineligible requests mutate nothing). Documented in design-spec §5 with the recovery rule. |
+| D2 | `recordCompletions` validates every element in a first loop, then mutates. |
+| F3 | `ensure_junit_jar()` + `sha256_of()` extracted into `common.sh`; both `test.sh` and `coverage.sh` call it (no more hardcoded literals). |
+| F4 | Five new acceptance checks: vacant-seat-when-none-eligible, registry-failure-during-promotion (incl. post-failure recovery), concurrent drops promote exactly once, snapshot immutability, offering-without-prerequisites; plus the missing blank-`drop` assertion. The "covers every acceptance criterion" claim now holds. |
+| F5 | Four new concurrency tests: mixed enrolls+drops (safety invariants), concurrent duplicate drop → exactly one state change, concurrent duplicate cancellation → exactly one removal, eligibility mutation racing a promotion walk; plus mixed-whitespace duplicate enrolls. |
+| F6 | `-Werror` added to test compilation in `test.sh` and `coverage.sh`. |
+| F7/D4 | `normalize` uses `strip()`; Unicode-whitespace IDs rejected; NBSP-prefixed ID pinned as a distinct identity (characterization). |
+| F8/F9 | Compact constructors: `EnrollmentResult` (outcome non-null; learner ID present **iff** `DROPPED_AND_PROMOTED`), `EnrollmentSnapshot` (non-blank ID, non-negative capacity). |
+| F10 | `JAVA` derived from the chosen `JAVAC` in all three resolution branches (paired toolchain). |
+| F11 | PLAN layout tree updated (8 test classes, `coverage.sh`, shared `common.sh` responsibilities). |
+| F12 | Coverage-remainder claim reworded accurately; the `while` capacity term kept as documented defense-in-depth (comment added) rather than deleted. |
+| D3 | Capacity re-check after the external lookup + queue-head re-validation. **Candid note:** the first hardening attempt was wrong — restoring a stale `head` after a reentrant inner promotion created dual membership; the newly written `reenteringRegistryCannotPushEnrolledPastCapacity` test **caught this defect in the fix itself** on its first run, and the head-guard was added. |
+| mine | `removeCompletion` validates `prerequisiteId` (IAE, was NPE); empty-requirement contract + no-reentrancy expectation documented on `PrerequisiteRegistry`. |
+| D4-extra | `CourseOffering` rejects blank/null prerequisite entries (IAE, was accept-blank / raw NPE). |
+| Senior extras | Subprocess CLI exit-code tests (`ProcessBuilder`, exit 2 + usage) — this **reverses** Activity 6's rejected in-process approach: the reviewer's subprocess idea avoids both `System.exit` hazards and deprecated `SecurityManager`; multiple-consecutive-ineligible-heads test; duplicate-before-eligibility ordering tests (incl. proof via failing registry); drop/cancel of learners whose eligibility lapsed; `NOT_ENROLLED` after ineligible removal; `recordCompletions(null)` (the previously uncovered line). |
+
+**Rejected/deferred:** none beyond F13 (interpretation kept as documented —
+a deliberate decision, not an oversight).
+
+**Verification (all executed on Corretto 25.0.5.1):** see the current
+evidence below — including the pre-fix probe compiling the eight key
+regression tests against the pre-fix sources from commit `1762e9a`:
+**8/8 failed there; 87/87 pass against the fixed code.** The empty-tree
+`git status`/`git diff --check` and a manual diff review were also run before
+committing; a green suite was not treated as proof by itself (the D3 episode
+is the concrete example of a test catching a defect in reviewed code).
+
+---
+
 ## Verification evidence
 
-### Current: after Activity 6 (coverage increase)
+### Current: after Activity 9 (review fixes)
+
+Executed with Corretto 25.0.5.1 LTS; all runs green:
+
+| Command | Result |
+|---|---|
+| `./scripts/test.sh` | **87/87 JUnit tests** (was 62), checksum OK (6.1.3), `-Xlint:all -Werror` clean on main *and* test sources |
+| `./scripts/acceptance.sh` | **21/21 acceptance checks** (was 16) |
+| `./scripts/demo.sh` | unchanged end-to-end output |
+| `./scripts/coverage.sh` | JaCoCo 0.8.16, checksum OK |
+| pre-fix probe (`git show 1762e9a`) | **8/8 regression tests FAIL** against pre-fix sources — they genuinely detect the defects |
+
+Coverage progression (JaCoCo, line / branch):
+
+| Stage | Line | Branch |
+|---|---|---|
+| Baseline (before coverage work) | 59.1% | 60.3% |
+| After Activity 6 (coverage increase) | 94.6% | 93.3% |
+| **After Activity 9 (review fixes)** | **94.9%** | **96.3%** |
+
+Per-class after Activity 9: registry 100%, `CourseOffering` 100%,
+`EnrollmentResult` 100%, `EnrollmentSnapshot` 100%, `EnrollmentOutcome` 100%,
+CLI command enum 100%, `EnrollmentService` 96.6% line / 97.2% branch,
+`RegistrationCli` 84.0%. Uncovered remainder: the CLI's `System.exit(2)`
+paths (exercised by subprocess tests, which the parent JVM's JaCoCo agent
+does not instrument) and the one defense-in-depth capacity-restore guard in
+`promoteFromWaitlist` (reachable only via a registry reentering the service
+mid-lookup — documented, kept deliberately).
+
+### After Activity 6 (coverage increase)
 
 Executed with Corretto 25.0.5.1 LTS; all runs green:
 
@@ -389,5 +538,12 @@ executable verification evidence, but they do not replace the candidate's own
 review: before submission the candidate should read `EnrollmentService` and
 the tests, confirm the one-active-membership and skip-and-remove assumptions
 fit the brief, and be prepared to explain why a single intrinsic monitor
-(`synchronized`) is sufficient only for one JVM instance. No separate human
-reviewer or external AI tool reviewed this artifact.
+(`synchronized`) is sufficient only for one JVM instance.
+
+Two **fresh-context, read-only AI reviews** were subsequently run as separate
+subagents with no memory of the implementation (Activities 7 and 8 — an
+independent senior-engineering review and an adversarial test-scenario
+review), and their findings were triaged and fixed in Activity 9. This
+reduces (but does not eliminate) same-conversation bias: the reviews share
+the same underlying model family as the implementer. **No separate human
+reviewer has reviewed this artifact.**

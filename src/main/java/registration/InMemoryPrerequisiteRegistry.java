@@ -30,8 +30,14 @@ public final class InMemoryPrerequisiteRegistry implements PrerequisiteRegistry 
         if (prerequisiteIds == null) {
             throw new IllegalArgumentException("prerequisiteIds must not be null");
         }
+        // Validate every element before mutating anything: a bad element must
+        // not leave earlier completions half-applied behind a thrown exception.
         for (String id : prerequisiteIds) {
-            recordCompletion(learnerId, id);
+            requireId(id, "prerequisiteId");
+        }
+        for (String id : prerequisiteIds) {
+            completedByLearner.computeIfAbsent(learnerId, k -> ConcurrentHashMap.newKeySet())
+                    .add(id);
         }
     }
 
@@ -41,6 +47,7 @@ public final class InMemoryPrerequisiteRegistry implements PrerequisiteRegistry 
      */
     public void removeCompletion(String learnerId, String prerequisiteId) {
         requireId(learnerId, "learnerId");
+        requireId(prerequisiteId, "prerequisiteId");
         Set<String> completed = completedByLearner.get(learnerId);
         if (completed != null) {
             completed.remove(prerequisiteId);

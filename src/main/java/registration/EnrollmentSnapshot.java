@@ -20,6 +20,12 @@ public record EnrollmentSnapshot(
         List<String> waitlistedLearners) {
 
     public EnrollmentSnapshot {
+        if (offeringId == null || offeringId.isBlank()) {
+            throw new IllegalArgumentException("offeringId must not be null or blank");
+        }
+        if (capacity < 0) {
+            throw new IllegalArgumentException("capacity must not be negative, got " + capacity);
+        }
         enrolledLearners = List.copyOf(enrolledLearners);
         waitlistedLearners = List.copyOf(waitlistedLearners);
     }

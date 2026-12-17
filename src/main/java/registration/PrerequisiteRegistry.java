@@ -15,6 +15,19 @@ import java.util.Set;
  * implementations should be fast local/transactional reads. If a lookup throws,
  * the exception propagates to the caller; the service never treats a lookup
  * failure as an eligibility failure.</p>
+ *
+ * <p><b>Empty requirement contract:</b> an empty {@code requiredPrerequisites}
+ * set means every requirement is vacuously met, so implementations must return
+ * {@code true} for any non-null learner ID — including a learner with no
+ * recorded history. A {@code null} learner ID or {@code null} set returns
+ * {@code false}. {@link InMemoryPrerequisiteRegistry} implements exactly this
+ * contract; other implementations must not drift from it, because the service's
+ * behavior for prerequisite-free offerings depends on it.</p>
+ *
+ * <p><b>No reentrancy:</b> implementations must not call back into the
+ * {@code EnrollmentService} from within a lookup. The service guards against
+ * it (queue-head re-validation and a capacity re-check after every lookup),
+ * but reentrant callbacks are outside this contract.</p>
  */
 public interface PrerequisiteRegistry {
 

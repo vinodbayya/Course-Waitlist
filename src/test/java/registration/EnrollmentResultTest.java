@@ -52,4 +52,30 @@ class EnrollmentResultTest {
                         .toList(),
                 "renaming/removing an outcome would break the documented API");
     }
+
+    @Test
+    void canonicalConstructorRejectsInconsistentState() {
+        assertThrows(IllegalArgumentException.class, () -> new EnrollmentResult(null, null),
+                "null outcome would NPE on any outcome() use");
+        assertThrows(IllegalArgumentException.class,
+                () -> new EnrollmentResult(EnrollmentOutcome.DROPPED_AND_PROMOTED, null),
+                "promotion outcome without a learner ID");
+        assertThrows(IllegalArgumentException.class,
+                () -> new EnrollmentResult(EnrollmentOutcome.DROPPED_AND_PROMOTED, "  "),
+                "promotion outcome with a blank learner ID");
+        assertThrows(IllegalArgumentException.class,
+                () -> new EnrollmentResult(EnrollmentOutcome.ENROLLED, "L1"),
+                "learner ID on a non-promotion outcome");
+        assertThrows(IllegalArgumentException.class, () -> EnrollmentResult.of(null),
+                "factory must enforce the same invariant");
+    }
+
+    @Test
+    void validDirectConstructionStillWorks() {
+        EnrollmentResult plain = new EnrollmentResult(EnrollmentOutcome.WAITLISTED, null);
+        assertFalse(plain.isPromotion());
+        EnrollmentResult promoted = new EnrollmentResult(EnrollmentOutcome.DROPPED_AND_PROMOTED, "L7");
+        assertTrue(promoted.isPromotion());
+        assertEquals("L7", promoted.promotedLearnerId());
+    }
 }

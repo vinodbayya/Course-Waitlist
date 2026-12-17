@@ -34,8 +34,14 @@ The boundary is an application service, not a registration product. The CLI
 - **`EnrollmentSnapshot`** — immutable defensive copy taken under the
   instance monitor;
   callers cannot mutate service state through it.
-- IDs are trimmed at the service boundary, must not be null or blank, and are
-  case-sensitive after trimming.
+- IDs are stripped of Unicode whitespace at the service boundary
+  (`String.strip()`, which matches the `isBlank()` semantics used by
+  `CourseOffering` and the registry validators), must not be null or blank, and
+  are case-sensitive after stripping. ASCII- and Unicode-whitespace-only IDs
+  are rejected as `INVALID_REQUEST`. A non-breaking-space-prefixed ID is *not*
+  Java whitespace, is not stripped, and therefore remains a distinct identity —
+  pinned by a characterization test so changing trim semantics later is a
+  conscious decision.
 
 Eligibility is checked **twice**: when the learner initially requests a place,
 and again immediately before promotion. This is deliberate — prerequisite
@@ -120,7 +126,13 @@ For every service state:
 3. Check prerequisites. Return `PREREQUISITE_NOT_MET` without mutation when
    false. (Eligibility is checked before capacity, so an ineligible learner is
    rejected even when seats are free.)
-4. If capacity is available, add to enrollment (`ENROLLED`); otherwise append
+4. **Queue self-heal.** If the queue is non-empty while a seat is open — a
+   state only reachable after a failed promotion lookup (see below) — drain
+   eligible queue heads first so a new request can never jump the queue. With
+   an empty queue this step is a no-op and normal behavior is unchanged. If
+   this drain's lookup throws, the exception propagates with the same
+   partial-walk semantics as a failed lookup during `drop`.
+5. If capacity is available, add to enrollment (`ENROLLED`); otherwise append
    to the tail of the waitlist (`WAITLISTED`).
 
 **Drop and promotion**
@@ -143,6 +155,17 @@ enrolled learner stays dropped, the inspected candidate remains at the head of
 the queue, the seat remains open, and the caller sees the lookup failure. The
 service deliberately does **not** silently treat lookup failure as
 ineligibility.
+
+**Recovery from that state.** The anomalous "open seat + non-empty queue"
+state repairs itself on the next request. `enroll` drains eligible queue heads
+*before* evaluating the caller (step 4 above), so the open seat goes to the
+queue and a newcomer waits behind it; a queued learner's own repeat request
+returns `ALREADY_WAITLISTED` without mutation, because the duplicate check
+precedes the self-heal. FIFO is therefore never bypassed, even across a
+failure. (Before this rule existed, a newcomer could take the open seat while
+the queue head starved — the regression test
+`openSeatAfterFailedPromotionIsFilledFromQueueBeforeNewcomers` pins the
+correct behavior and fails against the pre-fix implementation.)
 
 ## 6. Concurrency and persistence
 
@@ -170,7 +193,12 @@ promotion decisions.
 The prerequisite lookup is called while holding the instance monitor (inside a
 `synchronized` method) so eligibility and the promotion decision are part of
 the same local transition. In production that lookup should be a bounded
-local/transactional read rather than a slow remote call.
+local/transactional read rather than a slow remote call. Because the monitor
+is reentrant, the promotion walk additionally re-validates that its candidate
+is still the queue head after the lookup returns and re-checks capacity before
+enrolling — so even a registry that (mis)uses reentrancy to call back into the
+service cannot exceed capacity or create dual membership. Registries are still
+expected *not* to reenter; these guards are defense-in-depth.
 
 **Persistence:** none — in-memory state is intentional for this bounded
 exercise (see `docs/limitations.md`).

@@ -38,15 +38,17 @@ charles-schwab/
 ├── PLAN.md
 ├── README.md                          setup, run, test commands, limitations summary
 ├── scripts/
-│   ├── common.sh                     shared JDK 25+ resolution
+│   ├── common.sh                     shared JDK 25+ resolution, version-parser self-test,
+│   │                                 pinned JUnit fetch+SHA-256 (ensure_junit_jar)
 │   ├── test.sh                        pinned+checksummed JUnit 6 runner (primary)
 │   ├── acceptance.sh                  zero-dependency javac --release 25 runner
+│   ├── coverage.sh                    pinned+checksummed JaCoCo coverage measurement
 │   └── demo.sh                        CLI demonstration
 ├── docs/
 │   ├── design-spec.md
 │   ├── ai-use-record.md
 │   └── limitations.md
-├── lib/.gitkeep                       JAR downloaded, not committed
+├── lib/.gitkeep                       JARs downloaded, not committed
 └── src/
     ├── main/java/registration/
     │   ├── CourseOffering.java            immutable: id, positive capacity, required prereqs
@@ -61,8 +63,13 @@ charles-schwab/
     │   ├── EnrollmentSnapshot.java        defensive immutable snapshot
     │   └── RegistrationCli.java           thin CLI + demo scenario
     └── test/java/registration/
-        ├── EnrollmentServiceTest.java     JUnit 6, all functional cases
+        ├── EnrollmentServiceTest.java     JUnit 6, functional + failure-recovery cases
         ├── ConcurrencyTest.java           JUnit 6, virtual threads + CountDownLatch
+        ├── CourseOfferingTest.java        JUnit 6, offering validation/immutability
+        ├── EnrollmentResultTest.java      JUnit 6, factories + constructor invariants
+        ├── EnrollmentSnapshotTest.java    JUnit 6, snapshot validation/immutability
+        ├── InMemoryPrerequisiteRegistryTest.java  JUnit 6, eligibility semantics
+        ├── RegistrationCliTest.java       JUnit 6, in-process output + subprocess exit codes
         └── AcceptanceSelfTest.java        dependency-free runner's checks
 ```
 
@@ -97,12 +104,19 @@ Other precise definitions:
 
 ## Test coverage
 
-**Functional (JUnit + acceptance runner):** available capacity · full capacity → waitlist · duplicate enroll · duplicate waitlist join · sequential FIFO exact order · prereq failure at request · ineligible head removed + next promoted · eligibility update preserves queue position · removed-for-ineligibility does not restore position · re-enrollment after drop · invalid/null/blank IDs · unknown drop · repeated drop · waitlist cancellation · seat vacancy when no eligible learner · snapshot immutability · registry-throws-during-promotion semantics · offering validation.
+**Functional (JUnit + acceptance runner):** available capacity · full capacity → waitlist · duplicate enroll · duplicate waitlist join · sequential FIFO exact order · prereq failure at request · ineligible head removed + next promoted (incl. multiple consecutive ineligible heads) · eligibility update preserves queue position · removed-for-ineligibility does not restore position · re-enrollment after drop · invalid/null/blank IDs (ASCII + Unicode whitespace) · unknown drop · repeated drop · waitlist cancellation (incl. mid-queue) · seat vacancy when no eligible learner · snapshot immutability · registry-throws-during-promotion semantics + post-failure recovery (queue never bypassed) · check ordering (duplicate before eligibility) · drop/cancel of an learner whose eligibility lapsed · value-object validation (offering, result, snapshot) · CLI output + subprocess exit codes.
 
 **Concurrency (split, no order assertions):**
 1. 50 distinct learners, capacity 5, `ExecutorService` + `CountDownLatch` → exactly 5 enrolled, 45 waitlisted, no duplicate IDs, no overlap, all 50 accounted for.
 2. Concurrent duplicate enrollment of one learner → exactly one registration.
 3. Concurrent duplicate waitlist joins (offering full) → exactly one queue entry.
+4. Concurrent drops → every queued learner promoted exactly once.
+5. Concurrent snapshots never observe more than capacity.
+6. Mixed concurrent enrolls + drops → safety invariants only (capacity, uniqueness, exclusivity, accounting).
+7. Concurrent duplicate drops of the same learner → exactly one state change.
+8. Concurrent duplicate cancellations of the same queued learner → exactly one removal.
+9. Eligibility mutation racing a promotion walk → safety invariants hold.
+10. Mixed whitespace forms of one learner racing → exactly one registration.
 
 ## AI-use record activities (AC 7)
 
@@ -110,6 +124,11 @@ Other precise definitions:
 2. Analysis of the pasted reference submission — adopted/edited/rejected items listed, attribution noted.
 3. Implementation scaffolding — code authored with AI assistance in this session; verified by both suites.
 4. Test-case generation & edge-case review.
+5. Java 25 LTS + JUnit 6.1.3 migration.
+6. Test coverage increase (JaCoCo baseline → new tests → re-measure).
+7. Independent senior code review (fresh-context subagent, read-only) — P0–P3 findings table.
+8. Adversarial test-scenario review (fresh-context subagent, read-only) — defect-oriented scenarios.
+9. Triage + fix cycle — accepted findings fixed with regression tests; 8/8 regression tests proven to fail against pre-fix sources.
 
 No secrets in prompts. No claim of "AI wrote it" for code written independently, or vice versa.
 
@@ -120,9 +139,11 @@ No secrets in prompts. No claim of "AI wrote it" for code written independently,
 | 1 | Scaffold, both test scripts (pinned JAR + checksum) | done |
 | 2 | Models, registry, service, outcomes, snapshot, CLI | done |
 | 3 | Record AI activities in `docs/ai-use-record.md` | done |
-| 4 | Tests; run both suites green | done — 16 acceptance checks, 62 JUnit tests |
+| 4 | Tests; run both suites green | done — 21 acceptance checks, 87 JUnit tests |
 | 5 | CLI demo run, capture output | done |
 | 6 | design-spec, ai-use-record, limitations, README | done |
+| 7 | Coverage measurement + increase (JaCoCo) | done — 59.1% → 94.9% line |
+| 8 | Independent + adversarial review, triage, fixes | done — P1/P2/P3 findings fixed, both suites green |
 
 ## Out of scope
 

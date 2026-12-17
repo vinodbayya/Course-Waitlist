@@ -58,4 +58,23 @@ class CourseOfferingTest {
         assertNotEquals(a, c);
         assertTrue(a.toString().contains("CS101"), "toString should identify the offering");
     }
+
+    @Test
+    void blankOrNullPrerequisiteEntriesAreRejected() {
+        // A blank prerequisite ID can never be recorded by the registry, so an
+        // offering requiring it would be eligible-to-nobody: reject up front.
+        assertThrows(IllegalArgumentException.class,
+                () -> new CourseOffering("X", 1, Set.of("  ")),
+                "blank prerequisite entry");
+        assertThrows(IllegalArgumentException.class,
+                () -> new CourseOffering("X", 1, Set.of("ALG101", " ")),
+                "one blank entry poisons the whole set");
+
+        Set<String> withNull = new HashSet<>();
+        withNull.add("ALG101");
+        withNull.add(null);
+        assertThrows(IllegalArgumentException.class,
+                () -> new CourseOffering("X", 1, withNull),
+                "IAE (not raw NPE) for null entries, consistent with other validators");
+    }
 }

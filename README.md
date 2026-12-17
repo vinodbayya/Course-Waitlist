@@ -11,9 +11,10 @@ database, identity provider, or deployment setup.
   preview features). The scripts resolve the JDK via `scripts/common.sh`:
   `JAVA_HOME` first (Linux reviewers/CI), then macOS
   `/usr/libexec/java_home -v 25`, then `PATH`.
-- **curl** only if the pinned JUnit jar needs downloading (the first run of
-  `./scripts/test.sh` fetches it from Maven Central and verifies its
-  SHA-256 checksum).
+- **curl** only if pinned jars need downloading (the first run of
+  `./scripts/test.sh` or `./scripts/coverage.sh` fetches the JUnit jar — and,
+  for coverage, the JaCoCo jars — from Maven Central and verifies each against
+  a pinned SHA-256 checksum).
 - Maven and Gradle are **not** required.
 
 ## Run the tests
@@ -27,7 +28,7 @@ From this directory:
 Compiles the production sources and the JUnit 6 test suite with the project
 JDK, verifies the pinned `lib/junit-platform-console-standalone-6.1.3.jar`
 against a pinned SHA-256 checksum (downloading it from Maven Central if
-missing), and executes 62 JUnit tests. Exits non-zero if compilation or any
+missing), and executes 87 JUnit tests. Exits non-zero if compilation or any
 test fails. The jar is not committed; `.gitignore` excludes it.
 
 Zero-dependency alternative (no downloads, plain `javac` only):
@@ -36,8 +37,8 @@ Zero-dependency alternative (no downloads, plain `javac` only):
 ./scripts/acceptance.sh
 ```
 
-Executes 16 acceptance checks covering the same behaviors, including the two
-concurrency checks.
+Executes 21 acceptance checks covering the same behaviors, including the two
+concurrency checks and the failure-semantics checks.
 
 ## Measure coverage
 
@@ -47,9 +48,12 @@ concurrency checks.
 
 Runs the JUnit suite under a pinned, checksum-verified JaCoCo 0.8.16 agent and
 prints a per-class line/branch coverage summary (HTML report in
-`coverage/report.html`). Current result: **94.6% line / 93.3% branch** (the
-uncovered remainder is the CLI's `System.exit(2)` argument-error paths, which
-cannot be exercised in-process from tests).
+`coverage/report.html`). Current result: **94.9% line / 96.3% branch**. The
+uncovered remainder is the CLI's `System.exit(2)` argument-error paths (these
+*are* exercised by subprocess tests, but a child JVM is not instrumented by the
+parent's JaCoCo agent) plus one deliberately defense-in-depth capacity guard in
+the promotion walk that is reachable only through a registry reentering the
+service mid-lookup.
 
 ## Run the demonstration
 
@@ -103,10 +107,13 @@ PLAN.md                approved implementation plan
 
 ## Verification
 
-- `./scripts/test.sh` — 62/62 JUnit tests pass.
-- `./scripts/acceptance.sh` — 16/16 acceptance checks pass.
-- `./scripts/coverage.sh` — 94.6% line / 93.3% branch coverage.
+- `./scripts/test.sh` — 87/87 JUnit tests pass.
+- `./scripts/acceptance.sh` — 21/21 acceptance checks pass.
+- `./scripts/coverage.sh` — 94.9% line / 96.3% branch coverage.
 - `./scripts/demo.sh` — scripted end-to-end demonstration.
+- All eight review-driven regression tests were additionally executed against
+  the pre-fix sources (commit `1762e9a`): **8/8 failed there, 87/87 pass
+  here** — evidence the tests genuinely detect the defects they guard.
 
 See `docs/ai-use-record.md` for the recorded prompts, AI dispositions
 (accepted/edited/rejected), and full command outputs.

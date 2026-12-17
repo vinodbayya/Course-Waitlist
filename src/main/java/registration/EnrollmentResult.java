@@ -10,6 +10,22 @@ package registration;
  */
 public record EnrollmentResult(EnrollmentOutcome outcome, String promotedLearnerId) {
 
+    public EnrollmentResult {
+        if (outcome == null) {
+            throw new IllegalArgumentException("outcome must not be null");
+        }
+        boolean promotion = outcome == EnrollmentOutcome.DROPPED_AND_PROMOTED;
+        if (promotion) {
+            if (promotedLearnerId == null || promotedLearnerId.isBlank()) {
+                throw new IllegalArgumentException(
+                        "promotedLearnerId must not be null or blank for DROPPED_AND_PROMOTED");
+            }
+        } else if (promotedLearnerId != null) {
+            throw new IllegalArgumentException(
+                    "promotedLearnerId must be null unless outcome is DROPPED_AND_PROMOTED");
+        }
+    }
+
     /** Result with no promotion (promoted learner is {@code null}). */
     public static EnrollmentResult of(EnrollmentOutcome outcome) {
         return new EnrollmentResult(outcome, null);

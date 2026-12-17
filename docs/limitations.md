@@ -16,8 +16,9 @@
    must not be made while holding the instance monitor in production.
 4. **Lookup failures during promotion surface to the caller.** The drop itself
    remains applied; the queue candidate remains at the head and the seat stays
-   open. A production service may need retry or operational handling around
-   this condition.
+   open. The next enrollment request self-heals that state (eligible queue
+   heads drain first, so the queue is never bypassed), but a production service
+   may still need retry or operational handling around the failure itself.
 5. **Linear data structures.** `LinkedHashSet`/`ArrayDeque` give `O(W)`
    membership checks and `O(W)` cancellation of an arbitrary waitlisted
    learner. Fine for a bounded slice, not for a large registration workload.

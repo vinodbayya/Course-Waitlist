@@ -39,6 +39,11 @@ public final class AcceptanceSelfTest {
         check("multi-seat promotion chain", AcceptanceSelfTest::multiSeatPromotionChain);
         check("mid-queue cancellation preserves order", AcceptanceSelfTest::midQueueCancellation);
         check("CLI demo smoke", AcceptanceSelfTest::cliDemoSmoke);
+        check("seat stays vacant when none eligible", AcceptanceSelfTest::vacantSeatWhenNoneEligible);
+        check("registry failure during promotion", AcceptanceSelfTest::registryFailureDuringPromotion);
+        check("concurrent drops promote exactly once", AcceptanceSelfTest::concurrentDropsPromoteExactlyOnce);
+        check("snapshot immutability", AcceptanceSelfTest::snapshotIsImmutable);
+        check("offering without prerequisites", AcceptanceSelfTest::offeringWithoutPrerequisites);
         System.out.println("PASS: " + passed + " acceptance checks.");
     }
 
@@ -161,6 +166,7 @@ public final class AcceptanceSelfTest {
         assertEquals(EnrollmentOutcome.INVALID_REQUEST, service.enroll(null).outcome(), "null id");
         assertEquals(EnrollmentOutcome.INVALID_REQUEST, service.enroll("   ").outcome(), "blank id");
         assertEquals(EnrollmentOutcome.INVALID_REQUEST, service.drop(null).outcome(), "null drop");
+        assertEquals(EnrollmentOutcome.INVALID_REQUEST, service.drop("   ").outcome(), "blank drop");
         assertEquals(EnrollmentOutcome.NOT_ENROLLED, service.drop("L9").outcome(), "unknown drop");
         assertEquals(EnrollmentOutcome.DROPPED, service.drop("L1").outcome(), "first drop");
         assertEquals(EnrollmentOutcome.NOT_ENROLLED, service.drop("L1").outcome(), "repeated drop");
@@ -318,7 +324,139 @@ public final class AcceptanceSelfTest {
         assertTrue(out.contains("final state"), "demo runs to completion");
     }
 
+    private static void vacantSeatWhenNoneEligible() {
+        InMemoryPrerequisiteRegistry registry = registry("L1", "L2");
+        EnrollmentService service = service(registry, 1);
+        service.enroll("L1"); // only seat
+        service.enroll("L2"); // queue: L2
+        registry.removeCompletion("L2", "ALG101"); // no eligible candidate remains
+
+        EnrollmentResult result = service.drop("L1");
+        assertEquals(EnrollmentOutcome.DROPPED, result.outcome(), "nobody eligible to promote");
+        EnrollmentSnapshot snap = service.snapshot();
+        assertEquals(0, snap.enrolledCount(), "no enrollee");
+        assertTrue(snap.waitlistedLearners().isEmpty(), "ineligible head removed");
+        assertEquals(1, snap.availableSeats(), "seat stays vacant until an eligible request");
+    }
+
+    private static void registryFailureDuringPromotion() {
+        InMemoryPrerequisiteRegistry delegate = registry("L1", "L2", "L3", "L4");
+        FlakyRegistry flaky = new FlakyRegistry(delegate);
+        EnrollmentService service =
+                new EnrollmentService(new CourseOffering("CS101", 2, PREREQ), flaky);
+        service.enroll("L1");
+        service.enroll("L2");
+        service.enroll("L3"); // queue: L3
+
+        flaky.fail = true;
+        boolean threw = false;
+        try {
+            service.drop("L1");
+        } catch (IllegalStateException expected) {
+            threw = true;
+        }
+        assertTrue(threw, "lookup failure propagates to the caller");
+
+        EnrollmentSnapshot snap = service.snapshot();
+        assertEquals(List.of("L2"), snap.enrolledLearners(), "drop remains applied");
+        assertEquals(List.of("L3"), snap.waitlistedLearners(), "candidate stays at head");
+        assertEquals(1, snap.availableSeats(), "seat stays open after the failure");
+
+        flaky.fail = false; // recovery: a later request must self-heal the queue
+        assertEquals(EnrollmentOutcome.WAITLISTED, service.enroll("L4").outcome(),
+                "open seat goes to the queue head, not the newcomer");
+        assertEquals(List.of("L2", "L3"), service.snapshot().enrolledLearners(),
+                "queue head promoted on self-heal");
+        assertEquals(List.of("L4"), service.snapshot().waitlistedLearners(),
+                "newcomer appended behind the remainder");
+    }
+
+    private static void concurrentDropsPromoteExactlyOnce() throws Exception {
+        InMemoryPrerequisiteRegistry registry = registry("L1", "L2", "L3", "L4", "L5", "L6");
+        EnrollmentService service = service(registry, 3);
+        for (String id : List.of("L1", "L2", "L3")) {
+            service.enroll(id);
+        }
+        for (String id : List.of("L4", "L5", "L6")) {
+            service.enroll(id); // queue: L4, L5, L6
+        }
+
+        CountDownLatch start = new CountDownLatch(1);
+        List<EnrollmentResult> results = new ArrayList<>();
+        try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
+            List<Future<EnrollmentResult>> futures = new ArrayList<>(3);
+            for (String id : List.of("L1", "L2", "L3")) {
+                futures.add(pool.submit(() -> {
+                    start.await();
+                    return service.drop(id);
+                }));
+            }
+            start.countDown();
+            for (Future<EnrollmentResult> future : futures) {
+                results.add(future.get(30, TimeUnit.SECONDS));
+            }
+        }
+
+        for (EnrollmentResult result : results) {
+            assertEquals(EnrollmentOutcome.DROPPED_AND_PROMOTED, result.outcome(),
+                    "every drop promotes while candidates remain queued");
+        }
+        EnrollmentSnapshot snap = service.snapshot();
+        assertEquals(3, snap.enrolledCount(), "capacity respected");
+        assertTrue(snap.waitlistedLearners().isEmpty(), "queue drained");
+        Set<String> enrolled = new HashSet<>(snap.enrolledLearners());
+        assertTrue(enrolled.containsAll(List.of("L4", "L5", "L6")),
+                "exactly the queued learners were promoted, each exactly once");
+    }
+
+    private static void snapshotIsImmutable() {
+        EnrollmentService service = service(2);
+        service.enroll("L1");
+        EnrollmentSnapshot snap = service.snapshot();
+
+        boolean threw = false;
+        try {
+            snap.enrolledLearners().add("L9");
+        } catch (UnsupportedOperationException expected) {
+            threw = true;
+        }
+        assertTrue(threw, "snapshot lists are unmodifiable");
+        assertEquals(List.of("L1"), service.snapshot().enrolledLearners(),
+                "attempted mutation did not reach service state");
+        assertEquals(List.of("L1"), snap.enrolledLearners(), "snapshot itself unchanged");
+    }
+
+    private static void offeringWithoutPrerequisites() {
+        // Vacuous truth: an empty requirement set accepts any learner, even
+        // one with no registry record at all.
+        InMemoryPrerequisiteRegistry registry = new InMemoryPrerequisiteRegistry();
+        EnrollmentService open =
+                new EnrollmentService(new CourseOffering("OPEN", 2, Set.of()), registry);
+        assertEquals(EnrollmentOutcome.ENROLLED, open.enroll("NEVER-RECORDED").outcome(),
+                "no recorded history needed when nothing is required");
+        assertEquals(EnrollmentOutcome.ENROLLED, open.enroll("ALSO-UNKNOWN").outcome(),
+                "second unrecorded learner also eligible");
+    }
+
     // --- helpers ------------------------------------------------------------
+
+    /** Delegating registry whose lookups can be made to fail on demand. */
+    private static final class FlakyRegistry implements PrerequisiteRegistry {
+        private final InMemoryPrerequisiteRegistry delegate;
+        volatile boolean fail;
+
+        FlakyRegistry(InMemoryPrerequisiteRegistry delegate) {
+            this.delegate = delegate;
+        }
+
+        @Override
+        public boolean meetsPrerequisites(String learnerId, Set<String> requiredPrerequisites) {
+            if (fail) {
+                throw new IllegalStateException("prerequisite lookup unavailable");
+            }
+            return delegate.meetsPrerequisites(learnerId, requiredPrerequisites);
+        }
+    }
 
     private static void check(String name, ThrowingRunnable body) {
         try {

@@ -59,4 +59,19 @@ class EnrollmentSnapshotTest {
         assertTrue(text.contains("[ASHA]"));
         assertTrue(text.contains("[BEN]"));
     }
+
+    @Test
+    void invalidScalarFieldsAreRejected() {
+        assertThrows(IllegalArgumentException.class,
+                () -> new EnrollmentSnapshot(null, 1, List.of(), List.of()),
+                "null offeringId");
+        assertThrows(IllegalArgumentException.class,
+                () -> new EnrollmentSnapshot("  ", 1, List.of(), List.of()),
+                "blank offeringId");
+        assertThrows(IllegalArgumentException.class,
+                () -> new EnrollmentSnapshot("X", -1, List.of(), List.of()),
+                "negative capacity would make availableSeats() meaningless");
+        assertThrows(IllegalArgumentException.class,
+                () -> new EnrollmentSnapshot("X", -3, List.of(), List.of()));
+    }
 }
