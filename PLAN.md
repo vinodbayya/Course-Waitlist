@@ -135,6 +135,7 @@ Other precise definitions:
 12. Demo-coverage enhancement (user reviewed the proposed extension against the actual code; approved with four adjustments, all adopted) — demo now walks all 10 outcomes and six previously *undemonstrated* CLI scenarios; demonstration enhancement, not a defect fix; no pre-fix probe applies.
 13. Generic-capacity boundary test + clarification (external feedback on the demo's capacity-2 configuration; recommendation partially pre-satisfied — capacity 1/2/3/5 + 0/negative already covered) — one capacity-30/32-learner FIFO test, doc lines stating capacity is an immutable attribute not a configurable policy, no production change.
 14. Demo tail: whitespace-normalized duplicate ID + re-enrolment into the waitlist when full (both already unit-tested, previously *undemonstrated* in the CLI demo) — two lines appended after the approved 14 steps, final state now `waitlistedLearners=[ASHA]`; demonstration enhancement, not a defect fix; candidates triaged and rejections recorded in Activity 14.
+15. Demo: vacancy when nobody in the queue is eligible (external recommendation: "add only the vacant-seat scenario"; distinction from the existing empty-queue vacancy verified against `promoteFromWaitlist()` first) — revocation + walked-queue `DROPPED` appended, both promotion outcomes now shown, final state `[CARA]`/`[]`; demonstration enhancement, not a defect fix; other reviewer candidates (repeated cancellation, revoke-restore, consecutive heads, capacity-30, simultaneous drops, snapshot mutation, empty prereqs) recorded as tests/JShell-only, none added.
 
 No secrets in prompts. No claim of "AI wrote it" for code written independently, or vice versa.
 
@@ -148,13 +149,14 @@ No secrets in prompts. No claim of "AI wrote it" for code written independently,
 | 4 | Tests; run both suites green | done — 21 acceptance checks, 108 JUnit tests |
 | 5 | CLI demo run, capture output | done — extended in phase 11 to all 10 outcomes |
 | 6 | design-spec, ai-use-record, limitations, README | done |
-| 7 | Coverage measurement + increase (JaCoCo) | done — 59.1% → 96.1% line |
+| 7 | Coverage measurement + increase (JaCoCo) | done — 59.1% → 96.2% line |
 | 8 | Independent + adversarial review, triage, fixes | done — P1/P2/P3 findings fixed, both suites green |
 | 9 | External review F-01…F-08 triage + fixes | done — full drain, atomic registry snapshots, arity/timeout/validation hardening, 9/9 probe failures, both suites green |
 | 10 | Second external review F-01…F-05 + hardening | done — normalization parity, bounded concurrency helper, snapshot invariants, doc contracts, 5/5 probe failures, both suites green |
 | 11 | Demo-coverage enhancement (user-reviewed proposal) | done — 14-step scenario, 10/10 outcomes, 7 new acceptance checks, measured 96.1% line / 97.0% branch, both suites green |
 | 12 | Generic-capacity boundary test + clarification (external feedback) | done — capacity-30/32-learner FIFO test (108 JUnit), doc lines on immutable capacity vs. fixed policies, both suites green |
 | 13 | Demo tail: normalization + re-enrolment-into-queue | done — 2 lines appended after the approved 14 steps, 108 JUnit / 21 acceptance, measured 96.1% line / 97.0% branch |
+| 14 | Demo: vacancy when nobody in the queue is eligible (external recommendation, "add only this") | done — 2 steps appended (revocation → walked-queue vacancy), both promotion outcomes shown, 108 JUnit / 21 acceptance, measured 96.2% line / 97.0% branch |
 
 ## Out of scope
 

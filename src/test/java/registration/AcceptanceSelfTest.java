@@ -339,8 +339,13 @@ public final class AcceptanceSelfTest {
                 "demo shows whitespace-normalized duplicate ID");
         assertTrue(out.contains("enroll ASHA  -> WAITLISTED   (re-enrolment while full"),
                 "demo shows re-enrolment queueing when the offering is full");
-        assertTrue(out.contains("waitlistedLearners=[ASHA]"),
-                "demo final state carries the re-enqueued learner");
+        assertTrue(out.contains("registry     -> ASHA's ALG101 completion revoked while queued"),
+                "demo shows a second eligibility lapse while queued");
+        assertTrue(out.contains("drop FRANK   -> DROPPED   (ineligible head removed, nobody eligible)"),
+                "demo shows vacancy when no queued learner is eligible");
+        assertTrue(out.contains("final state  -> EnrollmentSnapshot[offeringId=CS101-2026, "
+                        + "capacity=2, enrolledLearners=[CARA], waitlistedLearners=[]]"),
+                "demo ends with capacity deliberately unused");
     }
 
     private static void vacantSeatWhenNoneEligible() {

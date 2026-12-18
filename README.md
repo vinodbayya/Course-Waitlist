@@ -49,7 +49,7 @@ concurrency checks and the failure-semantics checks.
 
 Runs the JUnit suite under a pinned, checksum-verified JaCoCo 0.8.16 agent and
 prints a per-class line/branch coverage summary (HTML report in
-`coverage/report.html`). Current result: **96.1% line / 97.0% branch**. The
+`coverage/report.html`). Current result: **96.2% line / 97.0% branch**. The
 uncovered remainder is the CLI's `System.exit(2)` argument-error paths (these
 *are* exercised by subprocess tests, but a child JVM is not instrumented by the
 parent's JaCoCo agent — including the exact-arity checks that only exit in a
@@ -71,10 +71,13 @@ rejected even while the offering is full, an eligibility lapse that removes
 the ineligible queue head and promotes the next eligible learner, a drop with
 no eligible candidate leaving the seat vacant, blank-ID rejection
 (contrasted with a whitespace-padded duplicate that normalizes to the same
-learner), re-enrolment after a successful drop taking the vacant seat, and a
-dropped learner re-joining a full offering by queueing — printing a
-snapshot after each state-changing step. All ten documented outcomes appear
-in the output.
+learner), re-enrolment after a successful drop taking the vacant seat, a
+dropped learner re-joining a full offering by queueing, and a second
+eligibility lapse that empties a non-empty queue so the freed seat stays
+vacant — printing a snapshot after each state-changing step. Both promotion
+outcomes appear: an eligible learner promoted, or nobody eligible and
+capacity deliberately unused. All ten documented outcomes appear in the
+output.
 
 Capacity 2 is a deliberate demo choice for a compact walkthrough — not a
 design assumption. Capacity is an immutable offering attribute set at
@@ -127,7 +130,7 @@ PLAN.md                approved implementation plan
 
 - `./scripts/test.sh` — 108/108 JUnit tests pass.
 - `./scripts/acceptance.sh` — 21/21 acceptance checks pass.
-- `./scripts/coverage.sh` — 96.1% line / 97.0% branch coverage.
+- `./scripts/coverage.sh` — 96.2% line / 97.0% branch coverage.
 - `./scripts/demo.sh` — scripted end-to-end demonstration covering all ten
   outcomes (14 steps: FIFO promotion, duplicates, mid-queue cancellation,
   eligibility lapse → skip-and-remove, vacant seat, re-enrolment).

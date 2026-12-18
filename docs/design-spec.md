@@ -20,7 +20,8 @@ The boundary is an application service, not a registration product. The CLI
 Its `demo` scenario walks all ten outcomes and the key policies end to end —
 FIFO promotion, duplicate idempotency, mid-queue cancellation, an eligibility
 lapse that removes an ineligible queue head and promotes the next eligible
-learner, a vacant seat that stays vacant for ineligible requesters, blank-ID
+learner (and a second lapse where the walked queue empties and the seat stays
+vacant), a vacant seat that stays vacant for ineligible requesters, blank-ID
 rejection (contrasted with whitespace-normalized duplicates), re-enrolment
 into a freed seat, and re-enrolment queueing behind a full offering.
 

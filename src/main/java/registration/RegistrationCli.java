@@ -146,6 +146,15 @@ public final class RegistrationCli {
         // dropped learner re-joining queues like any other request.
         System.out.println("enroll ASHA  -> " + service.enroll("ASHA")
                 + "   (re-enrolment while full -> queues)");
+
+        // 17-18. The second promotion outcome: every queued learner is
+        // ineligible, so the walk removes the head permanently and the seat
+        // stays vacant — capacity is deliberately left unused.
+        registry.removeCompletion("ASHA", PREREQUISITE);
+        System.out.println("registry     -> ASHA's ALG101 completion revoked while queued");
+        System.out.println("drop FRANK   -> " + service.drop("FRANK")
+                + "   (ineligible head removed, nobody eligible)");
+        System.out.println("availableSeats -> " + service.snapshot().availableSeats());
         System.out.println("final state  -> " + service.snapshot());
     }
 

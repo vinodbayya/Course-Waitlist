@@ -635,9 +635,101 @@ applies — no defect was being fixed.
 
 ---
 
+## Activity 15 — Demo: vacancy when nobody in the queue is eligible (second promotion outcome)
+
+**Type:** demonstration-coverage enhancement, **not a defect correction** —
+same framing as Activities 12 and 14. The behavior was already unit-tested
+(skip-and-remove with no eligible candidate); it was *undemonstrated in the
+manual CLI demo*. The production change is appended output in
+`RegistrationCli.runDemo`.
+
+**Trigger:** external review against the Activity-14 state recommended
+**exactly one** further addition — "add only the vacant-seat scenario… your
+demo will then illustrate both possible promotion outcomes" — and explicitly
+resisted further expansion (all other candidates → tests/JShell only). The
+distinction the reviewer drew was verified against `promoteFromWaitlist()`
+before acting:
+
+- **Step 11 (existing):** `drop CARA -> DROPPED` with an **empty** queue —
+  the `waitlist.isEmpty()` short-circuit.
+- **New step 18:** a **non-empty** queue walked end-to-end — ASHA's
+  completion revoked while she waits, `drop FRANK` evaluates her, finds her
+  ineligible, removes her **permanently**, reaches the end of the queue, and
+  returns `DROPPED` with the seat unused.
+
+Different branch of the same method; the pair (empty-queue vacancy vs
+walked-and-emptied vacancy) completes the promotion-outcome story.
+
+**What the demo now shows (appended after step 16, approved steps 1–16
+unchanged):**
+
+```
+registry     -> ASHA's ALG101 completion revoked while queued
+drop FRANK   -> DROPPED   (ineligible head removed, nobody eligible)
+availableSeats -> 1
+final state  -> ... enrolledLearners=[CARA], waitlistedLearners=[]
+```
+
+Demonstrates the reviewer's three points: ineligible queued learners are
+removed permanently; a learner is not promoted merely because a seat opened;
+capacity is correctly left unused when nobody eligible remains. Final state
+changed from `[FRANK, CARA]`/`[ASHA]` to **`[CARA]`/`[]`**.
+
+**Also rejected this cycle** (reviewer's table, agreement recorded): repeated
+waitlist cancellation, revoke-then-restore, multiple consecutive ineligible
+heads, capacity-30, simultaneous drops, snapshot mutation, empty-prerequisite
+offering — all already covered by tests or JShell; none added.
+
+**Verification (executed on Corretto 25.0.5.1, measured):** demo output
+eyeballed (19 outcome-bearing lines; final state `[CARA]`/`[]`,
+`availableSeats -> 1`), **108/108 JUnit** (assertions added to existing
+tests — count unchanged; Activity-14 final-state pin updated, duplicate
+`availableSeats` check in `cliDemoSmoke` removed as already present),
+**21/21 acceptance**, coverage **measured 96.1% → 96.2% line / 97.0%
+branch** (new in-process demo lines are instrumented), `bash -n` clean,
+`git diff --check` clean, manual diff review performed. No pre-fix probe
+applies — no defect was being fixed.
+
+---
+
 ## Verification evidence
 
-### Current: after Activity 14 (demo tail: normalization + re-enrolment-into-queue)
+### Current: after Activity 15 (vacancy when nobody in the queue is eligible)
+
+Executed with Corretto 25.0.5.1 LTS; all runs green:
+
+| Command | Result |
+|---|---|
+| `./scripts/test.sh` | **108/108 JUnit tests** (count unchanged; Activity-14 final-state pin updated to `[CARA]`/`[]`, +3 assertions), checksum OK (6.1.3), `-Xlint:all -Werror` clean on main *and* test sources |
+| `./scripts/acceptance.sh` | **21/21 acceptance checks** (final-state pin updated, +2 scenario checks in `cliDemoSmoke`) |
+| `./scripts/demo.sh` | approved 16 steps unchanged + 2 appended (revocation → walked-queue vacancy) — **19 outcome-bearing lines**, final state `[CARA]` / `[]`, `availableSeats -> 1` |
+| `./scripts/coverage.sh` | JaCoCo 0.8.16, checksum OK, `--fail-if-no-tests` — **measured 96.2% line / 97.0% branch** |
+| `bash -n scripts/*.sh` | clean |
+| pre-fix probe | **not applicable** — Activity 15 is a demonstration enhancement, not a defect fix |
+
+Coverage progression (JaCoCo, line / branch):
+
+| Stage | Line | Branch |
+|---|---|---|
+| Baseline (before coverage work) | 59.1% | 60.3% |
+| After Activity 6 (coverage increase) | 94.6% | 93.3% |
+| After Activity 9 (review fixes) | 94.9% | 96.3% |
+| After Activity 10 (first external-review fixes) | 95.5% | 96.8% |
+| After Activity 11 (second external-review fixes) | 95.8% | 97.0% |
+| After Activity 12 (demo-coverage enhancement) | 96.1% | 97.0% |
+| After Activity 13 (generic-capacity boundary test) | 96.1% | 97.0% |
+| After Activity 14 (demo tail) | 96.1% | 97.0% |
+| **After Activity 15 (walked-queue vacancy)** | **96.2%** | **97.0%** |
+
+Per-class after Activity 15: registry 100%, `CourseOffering` 100%,
+`EnrollmentResult` 100%, `EnrollmentSnapshot` 100%, `EnrollmentOutcome` 100%,
+CLI command enum 100%, `EnrollmentService` 96.7% line (the 2 missed lines
+remain the documented defense-in-depth capacity-restore guard),
+`RegistrationCli` 89.0% line (the 8 missed lines remain the
+`System.exit(2)`/exact-arity paths exercised only by uninstrumented
+subprocesses; the demo lines are all covered in-process).
+
+### After Activity 14 (demo tail: normalization + re-enrolment-into-queue)
 
 Executed with Corretto 25.0.5.1 LTS; all runs green:
 
@@ -974,6 +1066,13 @@ adjustments — one unnecessary operation removed, an exact execution order
 fixed, two explicit prints required, and scenario-specific assertions
 required — all adopted; it verified the proposal against the actual code and
 correctly noted the demo change had not yet been implemented at review time.
+Two further **external feedback rounds** then shaped later work: the
+capacity framing (Activity 13 — recommendation partially pre-satisfied, the
+already-existing coverage reported honestly, only the gap actually present
+added) and the final vacancy scenario (Activity 15 — "add only this," other
+candidates explicitly rejected as tests/JShell material). Each recommendation
+was verified against the code before adoption, and rejections are recorded
+with reasons rather than silently dropped.
 These reduce (but do not eliminate) same-conversation bias: the reviews
 share the same underlying model family as the implementer. **No separate
 human reviewer has reviewed this artifact.**

@@ -114,9 +114,15 @@ class RegistrationCliTest {
                 "whitespace-padded ID normalizes to the same learner");
         assertTrue(out.contains("enroll ASHA  -> WAITLISTED   (re-enrolment while full"),
                 "dropped learner re-joining a full offering queues, not enrolls");
+
+        // Scenario demonstrated since Activity 15 (second promotion outcome).
+        assertTrue(out.contains("registry     -> ASHA's ALG101 completion revoked while queued"),
+                "eligibility lapse shown for a queued learner a second time");
+        assertTrue(out.contains("drop FRANK   -> DROPPED   (ineligible head removed, nobody eligible)"),
+                "walked non-empty queue ends in vacancy, not promotion");
         assertTrue(out.contains("final state  -> EnrollmentSnapshot[offeringId=CS101-2026, "
-                        + "capacity=2, enrolledLearners=[FRANK, CARA], waitlistedLearners=[ASHA]]"),
-                "re-enrolled seat plus re-enqueued dropped learner in the final state");
+                        + "capacity=2, enrolledLearners=[CARA], waitlistedLearners=[]]"),
+                "seat deliberately unused, ineligible head removed permanently");
     }
 
     @Test

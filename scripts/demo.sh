@@ -2,12 +2,13 @@
 # Compiles the production sources (JDK 25+ via scripts/common.sh) and runs the
 # CLI demonstration: two-seat offering, four learners queued in FIFO order,
 # duplicate enrollment and duplicate waitlist joins, FIFO promotion on drop,
-# mid-queue cancellation, an ineligible request, an eligibility lapse that
-# removes an ineligible queue head and promotes the next eligible learner, a
-# vacant seat nobody may take, blank-ID rejection (contrasted with a padded ID
-# that normalizes to the same learner), and re-enrolment both into the freed
-# seat and into the waitlist when the offering is full again. Prints a
-# snapshot after each state-changing step.
+# mid-queue cancellation, an ineligible request, eligibility lapses while
+# queued (one promoting the next eligible learner, one leaving the seat
+# vacant when nobody eligible remains), a vacant seat nobody may take,
+# blank-ID rejection (contrasted with a padded ID that normalizes to the
+# same learner), and re-enrolment both into the freed seat and into the
+# waitlist when the offering is full again. Prints a snapshot after each
+# state-changing step.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source scripts/common.sh
