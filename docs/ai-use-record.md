@@ -407,9 +407,99 @@ review of the production changes performed before committing.
 
 ---
 
+## Activity 11 — Second external deep code review (F-01…F-05) and fix cycle
+
+**Setup:** a second independent read-only review of the delivered archive
+(18 Dec 2026), broader in scope than the first: production code, tests,
+concurrency, complexity, memory, SOLID, duplication/dead code, CLI, scripts,
+docs, dependency checks, reproducibility. Verdict **PASS WITH ISSUES** — it
+explicitly confirmed that the two P1s from the previous review were fixed,
+and returned two P2s plus smaller items. Its execution environment had
+**JDK 21 only**: it ran 101/101, 21/21, 95.54%/96.80% with `--release 21`,
+matched all pinned checksums, `bash -n`, `jdeps` (java.base only), and a
+20-run concurrency batch — corroboration of the recorded numbers, not a
+replacement for our JDK-25 script runs (which it explicitly said so itself).
+
+**User decisions:** fix **all seven** required items (F-01…F-05 plus
+`--fail-if-no-tests` and README/limitations wording); optional cleanups =
+**safe subset only** (atomic JAR download + `offeringId` trim→strip); keep
+`EnrollmentSnapshot.toString()` as the pinned CLI output contract; skip the
+shared-normalization utility and the empty-registry-entry cleanup (both on
+the reviewer's own advice).
+
+**Candid notes:** (a) the F-05 test *pins* existing behavior rather than
+detecting a defect — the probe below shows it passing against pre-fix code,
+by design; (b) the reviewer reported one unattributed transient 10-second
+stall in an early concurrency batch (a later 20/20 batch passed) — F-02's
+timeout hardening addresses the class of issue but does not prove the cause
+of that stall; (c) I found one normalization gap the reviewer did not flag:
+`offeringId` still used `trim()` while the rest of the project standardized
+on `strip()` (F7/D4 from Activity 9) — fixed in the same edit as F-01.
+
+**Findings and dispositions:**
+
+| ID | Sev | Disposition |
+|---|---|---|
+| F-01 | P2 | **Fixed.** `CourseOffering` now `strip()`s every required-prerequisite entry (rejecting blank-after-strip), collapsing whitespace variants into one requirement, and stores the normalized set — parity with the registry's storage rule, so a padded requirement matches a canonical completion. Plus `offeringId` `trim()`→`strip()` (my addition). Tests: unit strip, duplicate-collapse, and the service-level repro (`' ALG101 '` requirement + `'ALG101'` completion → `ENROLLED`). Read path in the registry stays allocation-free: normalization lives at construction boundaries only. |
+| F-02 | P2 | **Fixed.** `runConcurrently` no longer relies on `ExecutorService.close()` inside try-with-resources (which awaits termination indefinitely and could defeat the timeout): one **shared deadline** bounds the whole run (each future gets only the remaining budget), and any failure triggers `shutdownNow()` + a bounded 10-second `awaitTermination` before the **original** exception is rethrown, with the timed-out task's index named in the message and lingering tasks reported via `addSuppressed`. |
+| F-03 | P3 | **Fixed.** `EnrollmentSnapshot` now requires `capacity > 0` (matching `CourseOffering`) and rejects blank learner IDs in either list; the javadoc enumerates the specific invariants instead of over-claiming (lesson from the previous cycle's overstated comment). Two boundary tests. |
+| F-04 | P3 | **Fixed (wording).** Design-spec §5 recovery paragraph and limitations #4 now say the drain runs on "the next **valid, non-duplicate enrollment request that passes prerequisite validation** … before deciding whether the caller receives a seat or joins the tail" — matching the real check order (dup → caller eligibility → self-heal → seat), and noting rejected requests never reach the self-heal because they mutate nothing. No behavior change. |
+| F-05 | P3 | **Fixed (contract).** Design-spec §5 gains an explicit "the walk is not transactional" paragraph: promotions/removals completed before a throwing lookup stay applied; only the failing candidate stays queued. New test with a fail-on-specific-learner registry drives exactly that interleaving (two vacancies → first promotion succeeds → second lookup throws → committed progress asserted). |
+| #6 | — | **Fixed.** `coverage.sh` passes `--fail-if-no-tests`, parity with `test.sh`. |
+| #7 | — | **Fixed.** README acceptance-runner wording → "core acceptance behaviors"; limitations #4 folded into F-04. |
+| Atomic download | opt | **Fixed (safe subset).** New `download_atomic()` in `common.sh` (temp file + move) used by both `ensure_junit_jar` and `coverage.sh`'s `fetch` — a failed download can no longer poison `lib/` until manual deletion. |
+| #8 toString | opt | **Kept deliberately.** The default record `toString()` is shape-identical, but the override explicitly pins the CLI output format that tests and users see; removal would be churn without benefit. |
+| #9 shared util | opt | **Skipped** — reviewer advised against over-abstraction; two helpers with parity tests remain. |
+| #10 empty entries | opt | **Skipped** — minor retention in a bounded slice; empty-set ≡ absent for eligibility. |
+| null→empty prereq set | — | **Keep, defend** — documented and tested fail-open assumption, same class as the one-active-membership reading. |
+
+**Verification (executed on Corretto 25.0.5.1):** pre-fix probe against
+HEAD `f0898e8` — the five defect-detecting tests **all failed there** (raw
+`[ ALG101 ]` stored; 3 requirements instead of 1; `PREREQUISITE_NOT_MET`
+instead of `ENROLLED`; no IAE for capacity 0; no IAE for blank IDs) and the
+F-05 contract test **passed there by design** (it pins current behavior —
+reported honestly rather than counted as a detection). Final: 107/107
+JUnit, 21/21 acceptance, demo unchanged, 95.8% line / 97.0% branch,
+`bash -n` clean on all scripts, `git diff --check` clean, manual diff review
+of the production changes performed before committing.
+
+---
+
 ## Verification evidence
 
-### Current: after Activity 10 (external-review fixes)
+### Current: after Activity 11 (second external-review fixes)
+
+Executed with Corretto 25.0.5.1 LTS; all runs green:
+
+| Command | Result |
+|---|---|
+| `./scripts/test.sh` | **107/107 JUnit tests** (was 101), checksum OK (6.1.3), `-Xlint:all -Werror` clean on main *and* test sources |
+| `./scripts/acceptance.sh` | **21/21 acceptance checks** |
+| `./scripts/demo.sh` | unchanged end-to-end output |
+| `./scripts/coverage.sh` | JaCoCo 0.8.16, checksum OK, `--fail-if-no-tests` — **95.8% line / 97.0% branch** |
+| `bash -n scripts/*.sh` | clean |
+| pre-fix probe (HEAD `f0898e8`) | **5/5 defect-detecting tests FAIL**; F-05 contract test passes there **by design** (pinning, not detection) |
+
+Coverage progression (JaCoCo, line / branch):
+
+| Stage | Line | Branch |
+|---|---|---|
+| Baseline (before coverage work) | 59.1% | 60.3% |
+| After Activity 6 (coverage increase) | 94.6% | 93.3% |
+| After Activity 9 (review fixes) | 94.9% | 96.3% |
+| After Activity 10 (first external-review fixes) | 95.5% | 96.8% |
+| **After Activity 11 (second external-review fixes)** | **95.8%** | **97.0%** |
+
+Per-class after Activity 11: registry 100%, `CourseOffering` 100% (now
+including the normalization branches), `EnrollmentResult` 100%,
+`EnrollmentSnapshot` 100% (including the new invariant branches),
+`EnrollmentOutcome` 100%, CLI command enum 100%, `EnrollmentService` 96.7%
+line (the 2 missed lines remain the documented defense-in-depth
+capacity-restore guard), `RegistrationCli` 85.5% line (the 8 missed lines
+remain the `System.exit(2)`/exact-arity paths exercised only by
+uninstrumented subprocesses).
+
+### After Activity 10 (external-review fixes)
 
 Executed with Corretto 25.0.5.1 LTS; all runs green:
 
@@ -623,10 +713,12 @@ fit the brief, and be prepared to explain why a single intrinsic monitor
 Two **fresh-context, read-only AI reviews** were subsequently run as separate
 subagents with no memory of the implementation (Activities 7 and 8 — an
 independent senior-engineering review and an adversarial test-scenario
-review), and their findings were triaged and fixed in Activity 9. An
-**external independent review of the delivered archive** (Activity 10 —
-read-only, outside this session, re-running the suites itself on JDK 21)
-produced two P1 correctness findings and six smaller ones, all confirmed and
-fixed. These reduce (but do not eliminate) same-conversation bias: the
-reviews share the same underlying model family as the implementer. **No
-separate human reviewer has reviewed this artifact.**
+review), and their findings were triaged and fixed in Activity 9. **Two
+external independent reviews of the delivered archive** then followed
+(read-only, outside this session: Activity 10 — two P1s plus smaller items;
+Activity 11 — two P2s plus hardening items after confirming the P1s fixed),
+each re-running the suites itself (on JDK 21, explicitly not replacing our
+JDK-25 script runs) and all findings confirmed and fixed. These reduce (but
+do not eliminate) same-conversation bias: the reviews share the same
+underlying model family as the implementer. **No separate human reviewer
+has reviewed this artifact.**

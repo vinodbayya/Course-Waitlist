@@ -22,7 +22,11 @@ The boundary is an application service, not a registration product. The CLI
 
 - **`CourseOffering`** — immutable record: offering ID, positive capacity, and
   an immutable set of required prerequisite identifiers. Capacity and
-  prerequisites never change after construction.
+  prerequisites never change after construction. Required prerequisite
+  identifiers are normalized with `strip()` at construction — the same rule
+  the registry applies when storing completions — so a padded requirement
+  (`" ALG101 "`) matches a canonical completion (`"ALG101"`), and whitespace
+  variants of one identifier collapse into a single requirement.
 - **`PrerequisiteRegistry`** — interface to the prerequisite source of truth.
   The service asks it whether a learner is eligible *for this offering* at the
   moment of the call.
@@ -178,11 +182,24 @@ the queue, the seat remains open, and the caller sees the lookup failure. The
 service deliberately does **not** silently treat lookup failure as
 ineligibility.
 
+**The walk is not transactional.** A promotion walk that has already promoted
+learners or removed ineligible heads before a *later* candidate's lookup
+throws keeps that progress: the completed promotions and removals remain
+applied, only the failing candidate stays queued and the seat it would have
+taken stays open, and the exception propagates to the caller. This is a
+conscious in-memory trade-off (no rollback machinery in a bounded slice), not
+an accident — pinned by
+`partialPromotionProgressRemainsCommittedWhenALaterLookupThrows`.
+
 **Recovery from that state.** The anomalous "open seat + non-empty queue"
-state repairs itself on the next request. `enroll` drains eligible queue heads
-*before* evaluating the caller (step 4 above) — filling **every** accumulated
-vacancy from the queue, however many failed lookups left seats open — so the
-open seats go to the queue and a newcomer waits behind it; a queued learner's
+state repairs itself on the next valid request. On the next **valid,
+non-duplicate enrollment request that passes prerequisite validation**, the
+service drains the existing eligible queue (step 4 above) — filling
+**every** accumulated vacancy from the queue, however many failed lookups
+left seats open — *before* deciding whether the caller receives a seat or
+joins the tail. Rejected requests (invalid, duplicate, or ineligible) never
+reach the self-heal, which is safe because they mutate nothing. A queued
+learner's
 own repeat request returns `ALREADY_WAITLISTED` without mutation, because the
 duplicate check precedes the self-heal. A subsequent `drop` drains the same
 backlog: it fills the pre-existing vacancy as well as the seat it just freed.

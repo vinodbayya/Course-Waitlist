@@ -23,9 +23,13 @@
    design must define the transactional boundary across both.
 4. **Lookup failures during promotion surface to the caller.** The drop itself
    remains applied; the queue candidate remains at the head and the seat stays
-   open. The next enrollment request self-heals that state (eligible queue
-   heads drain first, so the queue is never bypassed), but a production service
-   may still need retry or operational handling around the failure itself.
+   open. Progress made earlier in the same walk (promotions, ineligible-head
+   removals) is **not** rolled back — the walk is not transactional (see
+   design-spec §5). The next **valid, non-duplicate enrollment request that
+   passes prerequisite validation** self-heals that state (eligible queue
+   heads drain first, so the queue is never bypassed), but a production
+   service may still need retry or operational handling around the failure
+   itself.
 5. **Linear data structures.** `LinkedHashSet`/`ArrayDeque` give `O(W)`
    membership checks and `O(W)` cancellation of an arbitrary waitlisted
    learner. Fine for a bounded slice, not for a large registration workload.

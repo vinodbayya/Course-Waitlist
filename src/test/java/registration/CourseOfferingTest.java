@@ -14,7 +14,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class CourseOfferingTest {
 
     @Test
-    void offeringIdIsTrimmedAtConstruction() {
+    void offeringIdIsStrippedAtConstruction() {
         CourseOffering offering = new CourseOffering("  CS101  ", 2, Set.of("A"));
         assertEquals("CS101", offering.offeringId());
     }
@@ -76,5 +76,27 @@ class CourseOfferingTest {
         assertThrows(IllegalArgumentException.class,
                 () -> new CourseOffering("X", 1, withNull),
                 "IAE (not raw NPE) for null entries, consistent with other validators");
+    }
+
+    // --- Normalization parity with the registry (F-01) ----------------------
+
+    @Test
+    void requiredPrerequisitesAreStrippedAtConstruction() {
+        // The registry strips prerequisite IDs when storing completions; if
+        // the offering kept the raw padded form, " ALG101 " could never match
+        // a completion recorded as "ALG101" and the learner would be wrongly
+        // judged ineligible.
+        CourseOffering offering = new CourseOffering("X", 1, Set.of(" ALG101 "));
+        assertEquals(Set.of("ALG101"), offering.requiredPrerequisites(),
+                "requirement stored in canonical form");
+    }
+
+    @Test
+    void paddedAndCanonicalPrerequisiteFormsCollapseToOneRequirement() {
+        CourseOffering offering = new CourseOffering("X", 1,
+                Set.of("ALG101", " ALG101 ", "\tALG101\n"));
+        assertEquals(1, offering.requiredPrerequisites().size(),
+                "whitespace variants are one requirement, not three");
+        assertEquals(Set.of("ALG101"), offering.requiredPrerequisites());
     }
 }

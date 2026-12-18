@@ -104,7 +104,7 @@ Other precise definitions:
 
 ## Test coverage
 
-**Functional (JUnit + acceptance runner):** available capacity · full capacity → waitlist · duplicate enroll · duplicate waitlist join · sequential FIFO exact order · prereq failure at request · ineligible head removed + next promoted (incl. multiple consecutive ineligible heads) · eligibility update preserves queue position · removed-for-ineligibility does not restore position · re-enrollment after drop · invalid/null/blank IDs (ASCII + Unicode whitespace) · unknown drop · repeated drop · waitlist cancellation (incl. mid-queue) · seat vacancy when no eligible learner · snapshot immutability · registry-throws-during-promotion semantics + post-failure recovery (queue never bypassed, incl. **multiple accumulated vacancies drained in full before a newcomer / by a later drop**) · check ordering (duplicate before eligibility) · drop/cancel of an learner whose eligibility lapsed · value-object validation (offering, result, snapshot incl. **cross-field invariants: capacity, duplicates, dual membership**) · registry ID normalization parity (padded IDs) · CLI output + subprocess exit codes (incl. **surplus-argument arity**).
+**Functional (JUnit + acceptance runner):** available capacity · full capacity → waitlist · duplicate enroll · duplicate waitlist join · sequential FIFO exact order · prereq failure at request · ineligible head removed + next promoted (incl. multiple consecutive ineligible heads) · eligibility update preserves queue position · removed-for-ineligibility does not restore position · re-enrollment after drop · invalid/null/blank IDs (ASCII + Unicode whitespace) · unknown drop · repeated drop · waitlist cancellation (incl. mid-queue) · seat vacancy when no eligible learner · snapshot immutability · registry-throws-during-promotion semantics + post-failure recovery (queue never bypassed, incl. **multiple accumulated vacancies drained in full before a newcomer / by a later drop**) · **partial promotion progress committed when a later lookup throws (non-transactional walk)** · check ordering (duplicate before eligibility) · drop/cancel of an learner whose eligibility lapsed · value-object validation (offering, result, snapshot incl. **cross-field invariants: positive capacity, blank IDs, duplicates, dual membership**) · **offering↔registry normalization parity (padded requirement matches canonical completion; whitespace variants collapse)** · registry ID normalization parity (padded IDs) · CLI output + subprocess exit codes (incl. **surplus-argument arity**).
 
 **Concurrency (split, no order assertions):**
 1. 50 distinct learners, capacity 5, `ExecutorService` + `CountDownLatch` → exactly 5 enrolled, 45 waitlisted, no duplicate IDs, no overlap, all 50 accounted for.
@@ -131,6 +131,7 @@ Other precise definitions:
 8. Adversarial test-scenario review (fresh-context subagent, read-only) — defect-oriented scenarios.
 9. Triage + fix cycle — accepted findings fixed with regression tests; 8/8 regression tests proven to fail against pre-fix sources.
 10. External independent code review (outside this session, read-only) — F-01…F-08 + packaging; triage, fixes, 9/9 regression tests proven to fail against the pre-fix sources.
+11. Second external deep code review (read-only, broader scope) — F-01…F-05 + hardening; 5/5 defect-detecting tests proven to fail against pre-fix sources, F-05 contract test pinned by design.
 
 No secrets in prompts. No claim of "AI wrote it" for code written independently, or vice versa.
 
@@ -141,12 +142,13 @@ No secrets in prompts. No claim of "AI wrote it" for code written independently,
 | 1 | Scaffold, both test scripts (pinned JAR + checksum) | done |
 | 2 | Models, registry, service, outcomes, snapshot, CLI | done |
 | 3 | Record AI activities in `docs/ai-use-record.md` | done |
-| 4 | Tests; run both suites green | done — 21 acceptance checks, 101 JUnit tests |
+| 4 | Tests; run both suites green | done — 21 acceptance checks, 107 JUnit tests |
 | 5 | CLI demo run, capture output | done |
 | 6 | design-spec, ai-use-record, limitations, README | done |
-| 7 | Coverage measurement + increase (JaCoCo) | done — 59.1% → 95.5% line |
+| 7 | Coverage measurement + increase (JaCoCo) | done — 59.1% → 95.8% line |
 | 8 | Independent + adversarial review, triage, fixes | done — P1/P2/P3 findings fixed, both suites green |
 | 9 | External review F-01…F-08 triage + fixes | done — full drain, atomic registry snapshots, arity/timeout/validation hardening, 9/9 probe failures, both suites green |
+| 10 | Second external review F-01…F-05 + hardening | done — normalization parity, bounded concurrency helper, snapshot invariants, doc contracts, 5/5 probe failures, both suites green |
 
 ## Out of scope
 

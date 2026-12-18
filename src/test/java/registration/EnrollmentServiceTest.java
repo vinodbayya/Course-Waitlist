@@ -555,6 +555,60 @@ class EnrollmentServiceTest {
         assertEquals(0, snap.availableSeats());
     }
 
+    // --- Normalization parity: padded offering requirement (review 2 F-01) ---
+
+    @Test
+    void paddedOfferingRequirementMatchesCanonicalCompletion() {
+        // The offering strips required prerequisite IDs at construction and
+        // the registry strips them when storing completions, so a padded
+        // configuration recognizes the canonical completion. Before both
+        // boundaries normalized, " ALG101 " could never match "ALG101" and
+        // the learner was wrongly judged ineligible.
+        EnrollmentService padded = new EnrollmentService(
+                new CourseOffering("CS101", 1, Set.of(" ALG101 ")), registry);
+
+        assertEquals(EnrollmentOutcome.ENROLLED, padded.enroll(L1).outcome(),
+                "requirement ' ALG101 ' must match completion 'ALG101'");
+    }
+
+    // --- Partial progress committed on a later lookup throw (review 2 F-05) --
+
+    @Test
+    void partialPromotionProgressRemainsCommittedWhenALaterLookupThrows() {
+        // The promotion walk is NOT transactional: promotions completed before
+        // a throwing lookup stay applied. Two vacancies accumulate, then the
+        // self-heal promotes the first candidate and fails on the second.
+        FailsForLearnerRegistry selective = new FailsForLearnerRegistry(registry);
+        EnrollmentService recovering =
+                new EnrollmentService(new CourseOffering("CS101", 2, PREREQ), selective);
+        recovering.enroll(L1);
+        recovering.enroll(L2);
+        recovering.enroll(L3); // queue: L3
+        recovering.enroll(L4); // queue: L3, L4
+
+        selective.failAll = true;
+        assertThrows(IllegalStateException.class, () -> recovering.drop(L1));
+        assertThrows(IllegalStateException.class, () -> recovering.drop(L2));
+        // Anomalous state: enrolled [], queue [L3, L4], two seats open. Now
+        // only L4's lookups fail — L3's promotion must still succeed first.
+        selective.failAll = false;
+        selective.failFor = L4;
+
+        assertThrows(IllegalStateException.class, () -> recovering.enroll(L5),
+                "the self-heal's failing lookup propagates to the caller");
+
+        EnrollmentSnapshot snap = recovering.snapshot();
+        assertEquals(List.of(L3), snap.enrolledLearners(),
+                "the promotion completed before the throw stays committed");
+        assertEquals(List.of(L4), snap.waitlistedLearners(),
+                "the failing candidate stays at the head of the queue");
+        assertEquals(1, snap.availableSeats(),
+                "the seat the failing candidate would have taken stays open");
+        assertTrue(!snap.enrolledLearners().contains(L5)
+                        && !snap.waitlistedLearners().contains(L5),
+                "the caller mutated nothing: exception before its seat decision");
+    }
+
     // --- Boundary Unicode behavior (F7/D4) ----------------------------------
 
     @Test
@@ -712,6 +766,30 @@ class EnrollmentServiceTest {
         public boolean meetsPrerequisites(String learnerId, Set<String> requiredPrerequisites) {
             if (fail) {
                 throw new IllegalStateException("prerequisite lookup unavailable");
+            }
+            return delegate.meetsPrerequisites(learnerId, requiredPrerequisites);
+        }
+    }
+
+    /**
+     * Delegating registry that can fail every lookup or — once armed — the
+     * lookups of one specific learner, needed to make a multi-seat promotion
+     * walk fail on a <em>later</em> candidate after an earlier one already
+     * succeeded.
+     */
+    private static final class FailsForLearnerRegistry implements PrerequisiteRegistry {
+        private final InMemoryPrerequisiteRegistry delegate;
+        volatile boolean failAll;
+        volatile String failFor;
+
+        FailsForLearnerRegistry(InMemoryPrerequisiteRegistry delegate) {
+            this.delegate = delegate;
+        }
+
+        @Override
+        public boolean meetsPrerequisites(String learnerId, Set<String> requiredPrerequisites) {
+            if (failAll || learnerId.equals(failFor)) {
+                throw new IllegalStateException("prerequisite lookup unavailable for " + learnerId);
             }
             return delegate.meetsPrerequisites(learnerId, requiredPrerequisites);
         }

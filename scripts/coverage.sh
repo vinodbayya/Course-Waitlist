@@ -24,7 +24,7 @@ fetch() { # url dest expected_sha256
   if [[ ! -f "$2" ]]; then
     echo "Downloading $(basename "$2")..."
     mkdir -p lib
-    curl -fsSL -o "$2" "$1"
+    download_atomic "$1" "$2"   # temp file + move: no partial jar on failure
   fi
   local actual
   actual="$(sha256_of "$2")"
@@ -59,7 +59,7 @@ echo "Running JUnit suite under the JaCoCo agent..."
 "$JAVA" -javaagent:"$AGENT_JAR"=destfile="$BUILD_DIR/jacoco.exec",output=file \
   -jar "$JUNIT_JAR" execute \
   --class-path "$BUILD_DIR/classes:$BUILD_DIR/test-classes" \
-  --scan-class-path --disable-ansi-colors > "$BUILD_DIR/junit.out" 2>&1 \
+  --scan-class-path --fail-if-no-tests --disable-ansi-colors > "$BUILD_DIR/junit.out" 2>&1 \
   || { cat "$BUILD_DIR/junit.out"; exit 1; }
 grep -E "tests (successful|failed)" "$BUILD_DIR/junit.out" || true
 

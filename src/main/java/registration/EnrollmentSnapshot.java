@@ -9,9 +9,10 @@ import java.util.Set;
  *
  * <p>The lists are copies taken under the service lock; mutating them is
  * impossible and mutating them would not affect service state in any case.
- * The canonical constructor also enforces the cross-field invariants of a
- * state the service can actually be in: enrolled never exceeds capacity, no
- * duplicate IDs within either list, and no learner in both lists at once.</p>
+ * The canonical constructor enforces the cross-field invariants of a valid
+ * state: positive capacity (matching {@link CourseOffering}), non-blank
+ * learner IDs, enrolled never exceeding capacity, no duplicate IDs within
+ * either list, and no learner in both lists at once.</p>
  *
  * @param offeringId        offering identifier
  * @param capacity          maximum enrolled learners
@@ -28,22 +29,36 @@ public record EnrollmentSnapshot(
         if (offeringId == null || offeringId.isBlank()) {
             throw new IllegalArgumentException("offeringId must not be null or blank");
         }
-        if (capacity < 0) {
-            throw new IllegalArgumentException("capacity must not be negative, got " + capacity);
+        if (capacity <= 0) {
+            throw new IllegalArgumentException("capacity must be positive, got " + capacity);
         }
         enrolledLearners = List.copyOf(enrolledLearners);
         waitlistedLearners = List.copyOf(waitlistedLearners);
-        // Cross-field invariants: reject any state the service could never
-        // produce, so a snapshot is always a valid description of a state.
+        // Cross-field invariants: reject states a valid offering/service
+        // configuration can never produce, so a snapshot is always a valid
+        // description of a state.
         if (enrolledLearners.size() > capacity) {
             throw new IllegalArgumentException("enrolled learners (" + enrolledLearners.size()
                     + ") exceed capacity (" + capacity + ")");
         }
-        Set<String> enrolledSet = new HashSet<>(enrolledLearners);
+        Set<String> enrolledSet = new HashSet<>(enrolledLearners.size());
+        for (String id : enrolledLearners) {
+            // List.copyOf above already rejects null elements with an NPE.
+            if (id.isBlank()) {
+                throw new IllegalArgumentException("enrolled learner IDs must not be blank");
+            }
+            enrolledSet.add(id);
+        }
         if (enrolledSet.size() != enrolledLearners.size()) {
             throw new IllegalArgumentException("duplicate enrolled learner IDs");
         }
-        Set<String> waitlistedSet = new HashSet<>(waitlistedLearners);
+        Set<String> waitlistedSet = new HashSet<>(waitlistedLearners.size());
+        for (String id : waitlistedLearners) {
+            if (id.isBlank()) {
+                throw new IllegalArgumentException("waitlisted learner IDs must not be blank");
+            }
+            waitlistedSet.add(id);
+        }
         if (waitlistedSet.size() != waitlistedLearners.size()) {
             throw new IllegalArgumentException("duplicate waitlisted learner IDs");
         }

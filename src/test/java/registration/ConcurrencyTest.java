@@ -11,6 +11,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -49,12 +50,22 @@ class ConcurrencyTest {
 
     /**
      * Runs all tasks concurrently on virtual threads, released together by a
-     * start latch. {@code Future.get(timeout)} provides completion and
-     * exception propagation for every task.
+     * start latch. {@code Future.get} provides completion and exception
+     * propagation for every task.
+     *
+     * <p><b>Bounded by one shared deadline:</b> each future receives only the
+     * time remaining until a single deadline for the whole run, so tasks cannot
+     * each consume a fresh timeout. On any failure or timeout the pool is
+     * {@code shutdownNow()}'d (interrupting outstanding tasks) and awaited only
+     * for a bounded grace period before the <em>original</em> exception is
+     * rethrown — a hung task can never block the test indefinitely the way an
+     * {@code ExecutorService.close()} inside try-with-resources would, and a
+     * timeout names the task index that missed the deadline.</p>
      */
     private static <T> List<T> runConcurrently(List<java.util.concurrent.Callable<T>> tasks)
             throws Exception {
-        try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
+        ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor();
+        try {
             CountDownLatch start = new CountDownLatch(1);
             List<Future<T>> futures = new ArrayList<>(tasks.size());
             for (java.util.concurrent.Callable<T> task : tasks) {
@@ -64,11 +75,37 @@ class ConcurrencyTest {
                 }));
             }
             start.countDown();
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(TIMEOUT_SECONDS);
             List<T> results = new ArrayList<>(futures.size());
-            for (Future<T> future : futures) {
-                results.add(future.get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+            for (int i = 0; i < futures.size(); i++) {
+                long remainingNanos = deadline - System.nanoTime();
+                if (remainingNanos <= 0) {
+                    throw new TimeoutException("shared " + TIMEOUT_SECONDS
+                            + "s deadline exhausted before task #" + i + " completed");
+                }
+                try {
+                    results.add(futures.get(i).get(remainingNanos, TimeUnit.NANOSECONDS));
+                } catch (TimeoutException missed) {
+                    TimeoutException enriched = new TimeoutException("task #" + i
+                            + " did not finish within the shared " + TIMEOUT_SECONDS + "s deadline");
+                    enriched.initCause(missed);
+                    throw enriched;
+                }
             }
             return results;
+        } catch (Exception failure) {
+            // Never block on a potentially stuck pool: interrupt whatever is
+            // still running, wait at most a bounded grace period, then report
+            // the original failure (its stack trace is preserved).
+            pool.shutdownNow();
+            if (!pool.awaitTermination(10, TimeUnit.SECONDS)) {
+                failure.addSuppressed(new IllegalStateException(
+                        "tasks still running after shutdownNow and a 10s grace period"));
+            }
+            throw failure;
+        } finally {
+            // Orderly shutdown; instant when every task already completed.
+            pool.shutdown();
         }
     }
 

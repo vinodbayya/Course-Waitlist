@@ -107,4 +107,30 @@ class EnrollmentSnapshotTest {
                 () -> new EnrollmentSnapshot("X", 2, List.of("L1"), List.of("L1")),
                 "dual membership violates the one-active-membership rule");
     }
+
+    // --- Alignment with service invariants (review 2 F-03) -------------------
+
+    @Test
+    void zeroCapacityIsRejected() {
+        // CourseOffering requires capacity > 0, so the service can never
+        // produce a zero-capacity snapshot.
+        assertThrows(IllegalArgumentException.class,
+                () -> new EnrollmentSnapshot("X", 0, List.of(), List.of()),
+                "capacity 0 describes an impossible offering");
+    }
+
+    @Test
+    void blankLearnerIdsInEitherListAreRejected() {
+        // The service rejects null/blank IDs before storing them, so a blank
+        // entry in a snapshot would describe a state that cannot exist.
+        assertThrows(IllegalArgumentException.class,
+                () -> new EnrollmentSnapshot("X", 2, List.of("  "), List.of()),
+                "blank enrolled ID");
+        assertThrows(IllegalArgumentException.class,
+                () -> new EnrollmentSnapshot("X", 2, List.of(), List.of("\t")),
+                "blank waitlisted ID");
+        assertThrows(IllegalArgumentException.class,
+                () -> new EnrollmentSnapshot("X", 2, List.of("L1", " "), List.of()),
+                "one blank entry poisons the list");
+    }
 }

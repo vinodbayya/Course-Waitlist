@@ -104,6 +104,21 @@ sha256_of() {
   else sha256sum "$1" | awk '{print $1}'; fi
 }
 
+# Downloads url to dest through a temporary file and moves it into place only
+# after the transfer succeeds, so a failed or interrupted download can never
+# leave a partial jar in lib/ that poisons every later run until manually
+# deleted. Exits non-zero if the download fails (the partial file is removed).
+download_atomic() { # url dest
+  local tmp
+  tmp="$(mktemp "$2.part.XXXXXX")"
+  if ! curl -fsSL -o "$tmp" "$1"; then
+    rm -f "$tmp"
+    echo "ERROR: download failed: $1 (partial file removed)" >&2
+    exit 1
+  fi
+  mv "$tmp" "$2"
+}
+
 # Ensures the pinned JUnit jar exists in lib/ and verifies its SHA-256.
 # Sets JUNIT_JAR on success; exits non-zero on checksum mismatch.
 ensure_junit_jar() {
@@ -114,7 +129,7 @@ ensure_junit_jar() {
   if [[ ! -f "$JUNIT_JAR" ]]; then
     echo "Downloading JUnit Platform Console Standalone ${JUNIT_VERSION}..."
     mkdir -p lib
-    curl -fsSL -o "$JUNIT_JAR" "$url"
+    download_atomic "$url" "$JUNIT_JAR"
   fi
 
   actual="$(sha256_of "$JUNIT_JAR")"
