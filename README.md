@@ -28,7 +28,7 @@ From this directory:
 Compiles the production sources and the JUnit 6 test suite with the project
 JDK, verifies the pinned `lib/junit-platform-console-standalone-6.1.3.jar`
 against a pinned SHA-256 checksum (downloading it from Maven Central if
-missing), and executes 87 JUnit tests. Exits non-zero if compilation or any
+missing), and executes 101 JUnit tests. Exits non-zero if compilation or any
 test fails. The jar is not committed; `.gitignore` excludes it.
 
 Zero-dependency alternative (no downloads, plain `javac` only):
@@ -48,10 +48,11 @@ concurrency checks and the failure-semantics checks.
 
 Runs the JUnit suite under a pinned, checksum-verified JaCoCo 0.8.16 agent and
 prints a per-class line/branch coverage summary (HTML report in
-`coverage/report.html`). Current result: **94.9% line / 96.3% branch**. The
+`coverage/report.html`). Current result: **95.5% line / 96.8% branch**. The
 uncovered remainder is the CLI's `System.exit(2)` argument-error paths (these
 *are* exercised by subprocess tests, but a child JVM is not instrumented by the
-parent's JaCoCo agent) plus one deliberately defense-in-depth capacity guard in
+parent's JaCoCo agent — including the exact-arity checks that only exit in a
+subprocess) plus one deliberately defense-in-depth capacity guard in
 the promotion walk that is reachable only through a registry reentering the
 service mid-lookup.
 
@@ -95,7 +96,9 @@ PLAN.md                approved implementation plan
 - Eligibility is checked when a request is accepted **and** revalidated
   immediately before promotion.
 - When a seat opens, the queue is walked in FIFO order: ineligible learners
-  are **permanently removed**, the first eligible learner is promoted, the
+  are **permanently removed**, eligible learners are promoted while seats
+  remain (a normal drop frees one seat and promotes exactly one; a
+  failure-recovery state with several vacancies drains all of them), the
   remaining order is preserved, and the seat stays vacant if nobody is
   eligible. A removed learner must re-request after completing the missing
   prerequisites.
@@ -107,13 +110,17 @@ PLAN.md                approved implementation plan
 
 ## Verification
 
-- `./scripts/test.sh` — 87/87 JUnit tests pass.
+- `./scripts/test.sh` — 101/101 JUnit tests pass.
 - `./scripts/acceptance.sh` — 21/21 acceptance checks pass.
-- `./scripts/coverage.sh` — 94.9% line / 96.3% branch coverage.
+- `./scripts/coverage.sh` — 95.5% line / 96.8% branch coverage.
 - `./scripts/demo.sh` — scripted end-to-end demonstration.
-- All eight review-driven regression tests were additionally executed against
-  the pre-fix sources (commit `1762e9a`): **8/8 failed there, 87/87 pass
-  here** — evidence the tests genuinely detect the defects they guard.
+- All eight review-driven regression tests from the first cycle were executed
+  against the pre-fix sources (commit `1762e9a`): **8/8 failed there**. The
+  nine regression tests from the external-review cycle were executed against
+  the then-current sources (commit `3d05aab`): **9/9 failed there** (the
+  torn-snapshot stress test observed 530 false-positive eligibility reads),
+  101/101 pass here — evidence the tests genuinely detect the defects they
+  guard.
 
 See `docs/ai-use-record.md` for the recorded prompts, AI dispositions
 (accepted/edited/rejected), and full command outputs.

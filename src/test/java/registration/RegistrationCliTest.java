@@ -5,9 +5,15 @@ import org.junit.jupiter.api.Test;
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 /**
  * Coverage for the thin CLI. Exit-free command paths run in-process (with
@@ -26,6 +32,52 @@ class RegistrationCliTest {
             System.setOut(original);
         }
         return buffer.toString(StandardCharsets.UTF_8);
+    }
+
+    private record CliProcessResult(int exitCode, String output) {
+    }
+
+    /**
+     * Runs the CLI in a real subprocess and returns its exit code and merged
+     * output. Output is redirected to a temp file and read only AFTER the
+     * bounded wait, so a hung child that never closes stdout cannot block the
+     * test indefinitely (the timeout fires first and the partial output is
+     * preserved for diagnostics).
+     */
+    private static CliProcessResult runCliInSubprocess(String... argv) throws Exception {
+        String mainClasses = Path.of(
+                RegistrationCli.class.getProtectionDomain().getCodeSource().getLocation().toURI())
+                .toString();
+        String javaBin = Path.of(System.getProperty("java.home"), "bin", "java").toString();
+        List<String> command = new ArrayList<>(List.of(javaBin, "-cp", mainClasses,
+                "registration.RegistrationCli"));
+        command.addAll(List.of(argv));
+        Path outputFile = Files.createTempFile("registration-cli-", ".out");
+        try {
+            Process process = new ProcessBuilder(command)
+                    .redirectOutput(outputFile.toFile()) // bounded: no stream read before the wait
+                    .redirectErrorStream(true)           // usage goes to stderr; merge it
+                    .start();
+            if (!process.waitFor(30, TimeUnit.SECONDS)) {
+                process.destroyForcibly();
+                String partial = Files.readString(outputFile, StandardCharsets.UTF_8);
+                fail("subprocess timed out on " + String.join(" ", argv)
+                        + "; partial output: " + partial);
+            }
+            String output = Files.readString(outputFile, StandardCharsets.UTF_8);
+            return new CliProcessResult(process.exitValue(), output);
+        } finally {
+            Files.deleteIfExists(outputFile);
+        }
+    }
+
+    private static void assertUsageExit2(String... argv) throws Exception {
+        CliProcessResult result = runCliInSubprocess(argv);
+        assertEquals(2, result.exitCode(),
+                "arity/usage error must exit 2 for [" + String.join(" ", argv)
+                        + "]; output: " + result.output());
+        assertTrue(result.output().contains("usage:"),
+                "usage printed; output: " + result.output());
     }
 
     @Test
@@ -70,37 +122,28 @@ class RegistrationCliTest {
         // System.exit paths cannot be tested in-process (it would kill the
         // test JVM) and SecurityManager is deprecated — so run the CLI in a
         // real subprocess and assert the exit code.
-        String mainClasses = java.nio.file.Path.of(
-                RegistrationCli.class.getProtectionDomain().getCodeSource().getLocation().toURI())
-                .toString();
-        String javaBin = java.nio.file.Path.of(System.getProperty("java.home"), "bin", "java").toString();
-
-        Process process = new ProcessBuilder(javaBin, "-cp", mainClasses,
-                        "registration.RegistrationCli", "bogus")
-                .redirectErrorStream(true) // usage goes to stderr; merge it
-                .start();
-        String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-        assertTrue(process.waitFor(30, java.util.concurrent.TimeUnit.SECONDS), "subprocess timed out");
-
-        assertEquals(2, process.exitValue(), "unknown command must exit 2; output: " + output);
-        assertTrue(output.contains("usage:"), "usage printed; output: " + output);
+        assertUsageExit2("bogus");
     }
 
     @Test
     void missingArgumentExitsWithCodeTwoInSubprocess() throws Exception {
-        String mainClasses = java.nio.file.Path.of(
-                RegistrationCli.class.getProtectionDomain().getCodeSource().getLocation().toURI())
-                .toString();
-        String javaBin = java.nio.file.Path.of(System.getProperty("java.home"), "bin", "java").toString();
+        assertUsageExit2("enroll"); // learnerId missing
+    }
 
-        Process process = new ProcessBuilder(javaBin, "-cp", mainClasses,
-                        "registration.RegistrationCli", "enroll") // learnerId missing
-                .redirectErrorStream(true)
-                .start();
-        String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-        assertTrue(process.waitFor(30, java.util.concurrent.TimeUnit.SECONDS), "subprocess timed out");
+    @Test
+    void surplusArgumentsForDemoExitWithCodeTwoInSubprocess() throws Exception {
+        // Every command takes an exact argument count; `demo extra` must not
+        // silently run the demo.
+        assertUsageExit2("demo", "extra");
+    }
 
-        assertEquals(2, process.exitValue(), "arity error must exit 2; output: " + output);
-        assertTrue(output.contains("usage:"), "usage printed; output: " + output);
+    @Test
+    void surplusArgumentsForStatusExitWithCodeTwoInSubprocess() throws Exception {
+        assertUsageExit2("status", "extra");
+    }
+
+    @Test
+    void surplusArgumentsForEnrollExitWithCodeTwoInSubprocess() throws Exception {
+        assertUsageExit2("enroll", "CARA", "extra");
     }
 }

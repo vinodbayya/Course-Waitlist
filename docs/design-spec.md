@@ -27,8 +27,17 @@ The boundary is an application service, not a registration product. The CLI
   The service asks it whether a learner is eligible *for this offering* at the
   moment of the call.
 - **`InMemoryPrerequisiteRegistry`** — minimal example implementation mapping
-  learner IDs to completed prerequisite identifiers, backed by a concurrent map.
-  It is illustrative, not a student information system.
+  learner IDs to an **immutable snapshot** of their completed prerequisite
+  identifiers, backed by a concurrent map. Every write replaces a learner's
+  whole set atomically (`ConcurrentMap.compute` building `Set.copyOf`), and
+  every eligibility query performs **one `get()`** and evaluates `containsAll`
+  against that single snapshot. One eligibility decision therefore observes
+  one consistent state — never a torn view across multiple prerequisites. This
+  is per-learner atomicity within one JVM, **not** a distributed transaction
+  across prerequisite sources: "current" means *the latest snapshot this
+  registry has committed when the service asks*, and a real deployment would
+  still need a transactional boundary spanning the prerequisite source and the
+  enrollment store. It is illustrative, not a student information system.
 - **`EnrollmentService`** — stores enrolled learner IDs in insertion order
   (`LinkedHashSet`) and waitlisted learner IDs in FIFO order (`ArrayDeque`).
 - **`EnrollmentSnapshot`** — immutable defensive copy taken under the
@@ -37,7 +46,10 @@ The boundary is an application service, not a registration product. The CLI
 - IDs are stripped of Unicode whitespace at the service boundary
   (`String.strip()`, which matches the `isBlank()` semantics used by
   `CourseOffering` and the registry validators), must not be null or blank, and
-  are case-sensitive after stripping. ASCII- and Unicode-whitespace-only IDs
+  are case-sensitive after stripping. The in-memory registry applies the same
+  `strip()` rule at its own entry points, so both boundaries agree on learner
+  identity (a completion recorded for `" L1 "` is found for `"L1"`).
+  ASCII- and Unicode-whitespace-only IDs
   are rejected as `INVALID_REQUEST`. A non-breaking-space-prefixed ID is *not*
   Java whitespace, is not stripped, and therefore remains a distinct identity —
   pinned by a characterization test so changing trim semantics later is a
@@ -46,7 +58,9 @@ The boundary is an application service, not a registration product. The CLI
 Eligibility is checked **twice**: when the learner initially requests a place,
 and again immediately before promotion. This is deliberate — prerequisite
 state can change while a learner waits. An ineligible learner cannot newly
-enter the queue.
+enter the queue. "Current" for a lookup means the registry's latest committed
+per-learner snapshot at the moment of the call (see §2); the service never
+treats a lookup failure as an eligibility failure.
 
 ## 3. Assumptions and waitlist policy
 
@@ -107,7 +121,9 @@ For every service state:
 - The waitlist preserves accepted-request order among learners not yet removed
   or promoted.
 - A successful drop of an enrolled learner reduces enrollment by one, then
-  promotes at most one currently eligible learner.
+  promotes eligible learners in FIFO order while seats remain — normally
+  exactly one, because a drop frees one seat. Only a failure-recovery state
+  that has accumulated several vacancies promotes more in one operation.
 - A promotion consumes one newly available seat; it can never raise enrollment
   above capacity.
 - Invalid requests, duplicate requests, unknown drops, and repeated drops do
@@ -128,7 +144,8 @@ For every service state:
    rejected even when seats are free.)
 4. **Queue self-heal.** If the queue is non-empty while a seat is open — a
    state only reachable after a failed promotion lookup (see below) — drain
-   eligible queue heads first so a new request can never jump the queue. With
+   eligible queue heads first, filling **every** accumulated vacancy from the
+   queue, so a new request can never jump the queue. With
    an empty queue this step is a no-op and normal behavior is unchanged. If
    this drain's lookup throws, the exception propagates with the same
    partial-walk semantics as a failed lookup during `drop`.
@@ -145,9 +162,14 @@ For every service state:
    `NOT_ENROLLED` without mutation.
 4. While a seat is available and the queue is non-empty, inspect the head and
    recheck eligibility. Remove an ineligible head permanently and continue.
-   Remove and enroll the first eligible learner, then stop.
-5. Return `DROPPED_AND_PROMOTED` (carrying the promoted learner ID) when a
-   learner was promoted; otherwise `DROPPED`, leaving the seat open.
+   Promote eligible learners in FIFO order while seats remain — normally
+   exactly one, since this drop freed one seat; a recovery state with several
+   open vacancies is drained in full. Stop when the offering is full or the
+   queue is exhausted.
+5. Return `DROPPED_AND_PROMOTED` (carrying the **first** promoted learner ID)
+   when at least one learner was promoted; otherwise `DROPPED`, leaving the
+   seat open. When an operation promotes several learners, the result reports
+   the first (FIFO) and the snapshot shows the full effect.
 
 **Lookup failure during promotion.** The eligibility lookup is evaluated
 *before* the queue head is removed. If the registry throws, the already-removed
@@ -158,14 +180,20 @@ ineligibility.
 
 **Recovery from that state.** The anomalous "open seat + non-empty queue"
 state repairs itself on the next request. `enroll` drains eligible queue heads
-*before* evaluating the caller (step 4 above), so the open seat goes to the
-queue and a newcomer waits behind it; a queued learner's own repeat request
-returns `ALREADY_WAITLISTED` without mutation, because the duplicate check
-precedes the self-heal. FIFO is therefore never bypassed, even across a
-failure. (Before this rule existed, a newcomer could take the open seat while
-the queue head starved — the regression test
-`openSeatAfterFailedPromotionIsFilledFromQueueBeforeNewcomers` pins the
-correct behavior and fails against the pre-fix implementation.)
+*before* evaluating the caller (step 4 above) — filling **every** accumulated
+vacancy from the queue, however many failed lookups left seats open — so the
+open seats go to the queue and a newcomer waits behind it; a queued learner's
+own repeat request returns `ALREADY_WAITLISTED` without mutation, because the
+duplicate check precedes the self-heal. A subsequent `drop` drains the same
+backlog: it fills the pre-existing vacancy as well as the seat it just freed.
+FIFO is therefore never bypassed, even across
+failures. (Before these rules existed, a newcomer could take an open seat
+while the queue head starved — and with two accumulated vacancies only one
+queued learner was promoted — the regression tests
+`openSeatAfterFailedPromotionIsFilledFromQueueBeforeNewcomers`,
+`twoVacanciesFromFailedDropsAreBothFilledFromQueueBeforeANewcomer`, and
+`dropDrainsAnAccumulatedBacklogNotJustTheSeatItFrees` pin the
+correct behavior and fail against the pre-fix implementation.)
 
 ## 6. Concurrency and persistence
 
@@ -213,7 +241,7 @@ exercise (see `docs/limitations.md`).
 | `ALREADY_WAITLISTED` | Duplicate request for an active waitlist entry |
 | `PREREQUISITE_NOT_MET` | Learner did not meet prerequisites at request time; no state changed |
 | `DROPPED` | Enrolled learner removed; no eligible promotion occurred |
-| `DROPPED_AND_PROMOTED` | Learner removed and the next eligible learner promoted (result carries the promoted ID) |
+| `DROPPED_AND_PROMOTED` | Learner removed and at least one eligible learner promoted (result carries the **first** promoted ID; recovery states can promote more — see §5) |
 | `WAITLIST_CANCELLED` | Learner's waitlist entry removed; capacity unaffected |
 | `NOT_ENROLLED` | Learner was neither enrolled nor waitlisted; no state changed |
 | `INVALID_REQUEST` | Learner ID was null or blank; no state changed |
@@ -224,15 +252,15 @@ or a failing prerequisite lookup propagated to the caller.
 
 ## 8. Complexity
 
-Let `E` be enrolled learners and `W` waitlisted learners. Membership checks are
-`O(E)` (`LinkedHashSet` is constant-time, so effectively `O(1)`) and `O(W)`
-(`ArrayDeque.contains`/`remove`). Enrollment insertion and queue append are
-`O(1)` amortized. A drop can scan and remove multiple ineligible queue heads,
-so promotion is `O(k)` for `k` inspected candidates; cancelling an arbitrary
-waitlisted learner is `O(W)`. The data-structure choices favor transparent
-FIFO behavior over scale — a hash index over the queue or a persistent
-registration table would be appropriate at larger sizes and are unnecessary
-here.
+Let `E` be enrolled learners, `W` waitlisted learners, and `k` the candidates
+inspected during one promotion walk. Enrolled membership checks are expected
+`O(1)` (`LinkedHashSet` hashing); waitlist membership checks and cancellation
+of an arbitrary entry are `O(W)` (`ArrayDeque` traversal). Enrollment
+insertion, queue append, and queue-head removal are `O(1)` amortized. A
+promotion walk removes ineligible heads and promotes while seats remain, so it
+is `O(k)` with `k <= W`. The data-structure choices favor transparent FIFO
+behavior over scale — a hash index over the queue or a persistent registration
+table would be appropriate at larger sizes and are unnecessary here.
 
 ## 9. Deliberate non-goals
 

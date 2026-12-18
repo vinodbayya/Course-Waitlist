@@ -31,10 +31,14 @@ public final class RegistrationCli {
             System.exit(2);
         }
         switch (args[0]) {
-            case "demo" -> runDemo();
+            case "demo" -> {
+                requireExactArity(args, 1);
+                runDemo();
+            }
             case "enroll" -> runSingle(args, Command.ENROLL);
             case "drop" -> runSingle(args, Command.DROP);
             case "status" -> {
+                requireExactArity(args, 1);
                 EnrollmentService service = newService();
                 System.out.println(service.snapshot());
             }
@@ -47,11 +51,19 @@ public final class RegistrationCli {
 
     private enum Command { ENROLL, DROP }
 
-    private static void runSingle(String[] args, Command command) {
-        if (args.length != 2) {
+    /**
+     * Every command takes an exact argument count — surplus arguments are an
+     * error too, not silently ignored. Usage goes to stderr; exit code 2.
+     */
+    private static void requireExactArity(String[] args, int expected) {
+        if (args.length != expected) {
             printUsage();
             System.exit(2);
         }
+    }
+
+    private static void runSingle(String[] args, Command command) {
+        requireExactArity(args, 2);
         EnrollmentService service = newService();
         // Seed the offering so single-shot commands show meaningful state.
         service.enroll("ASHA");

@@ -104,7 +104,7 @@ Other precise definitions:
 
 ## Test coverage
 
-**Functional (JUnit + acceptance runner):** available capacity · full capacity → waitlist · duplicate enroll · duplicate waitlist join · sequential FIFO exact order · prereq failure at request · ineligible head removed + next promoted (incl. multiple consecutive ineligible heads) · eligibility update preserves queue position · removed-for-ineligibility does not restore position · re-enrollment after drop · invalid/null/blank IDs (ASCII + Unicode whitespace) · unknown drop · repeated drop · waitlist cancellation (incl. mid-queue) · seat vacancy when no eligible learner · snapshot immutability · registry-throws-during-promotion semantics + post-failure recovery (queue never bypassed) · check ordering (duplicate before eligibility) · drop/cancel of an learner whose eligibility lapsed · value-object validation (offering, result, snapshot) · CLI output + subprocess exit codes.
+**Functional (JUnit + acceptance runner):** available capacity · full capacity → waitlist · duplicate enroll · duplicate waitlist join · sequential FIFO exact order · prereq failure at request · ineligible head removed + next promoted (incl. multiple consecutive ineligible heads) · eligibility update preserves queue position · removed-for-ineligibility does not restore position · re-enrollment after drop · invalid/null/blank IDs (ASCII + Unicode whitespace) · unknown drop · repeated drop · waitlist cancellation (incl. mid-queue) · seat vacancy when no eligible learner · snapshot immutability · registry-throws-during-promotion semantics + post-failure recovery (queue never bypassed, incl. **multiple accumulated vacancies drained in full before a newcomer / by a later drop**) · check ordering (duplicate before eligibility) · drop/cancel of an learner whose eligibility lapsed · value-object validation (offering, result, snapshot incl. **cross-field invariants: capacity, duplicates, dual membership**) · registry ID normalization parity (padded IDs) · CLI output + subprocess exit codes (incl. **surplus-argument arity**).
 
 **Concurrency (split, no order assertions):**
 1. 50 distinct learners, capacity 5, `ExecutorService` + `CountDownLatch` → exactly 5 enrolled, 45 waitlisted, no duplicate IDs, no overlap, all 50 accounted for.
@@ -115,8 +115,9 @@ Other precise definitions:
 6. Mixed concurrent enrolls + drops → safety invariants only (capacity, uniqueness, exclusivity, accounting).
 7. Concurrent duplicate drops of the same learner → exactly one state change.
 8. Concurrent duplicate cancellations of the same queued learner → exactly one removal.
-9. Eligibility mutation racing a promotion walk → safety invariants hold.
+9. Eligibility mutation racing a promotion walk → safety invariants hold (membership safety, not eligibility-decision consistency — see 11).
 10. Mixed whitespace forms of one learner racing → exactly one registration.
+11. Multi-prerequisite torn-snapshot race: writer flips `{A}` ↔ `{B}` (never both) while readers evaluate `{A,B}` → eligibility is never observed true.
 
 ## AI-use record activities (AC 7)
 
@@ -129,6 +130,7 @@ Other precise definitions:
 7. Independent senior code review (fresh-context subagent, read-only) — P0–P3 findings table.
 8. Adversarial test-scenario review (fresh-context subagent, read-only) — defect-oriented scenarios.
 9. Triage + fix cycle — accepted findings fixed with regression tests; 8/8 regression tests proven to fail against pre-fix sources.
+10. External independent code review (outside this session, read-only) — F-01…F-08 + packaging; triage, fixes, 9/9 regression tests proven to fail against the pre-fix sources.
 
 No secrets in prompts. No claim of "AI wrote it" for code written independently, or vice versa.
 
@@ -139,11 +141,12 @@ No secrets in prompts. No claim of "AI wrote it" for code written independently,
 | 1 | Scaffold, both test scripts (pinned JAR + checksum) | done |
 | 2 | Models, registry, service, outcomes, snapshot, CLI | done |
 | 3 | Record AI activities in `docs/ai-use-record.md` | done |
-| 4 | Tests; run both suites green | done — 21 acceptance checks, 87 JUnit tests |
+| 4 | Tests; run both suites green | done — 21 acceptance checks, 101 JUnit tests |
 | 5 | CLI demo run, capture output | done |
 | 6 | design-spec, ai-use-record, limitations, README | done |
-| 7 | Coverage measurement + increase (JaCoCo) | done — 59.1% → 94.9% line |
+| 7 | Coverage measurement + increase (JaCoCo) | done — 59.1% → 95.5% line |
 | 8 | Independent + adversarial review, triage, fixes | done — P1/P2/P3 findings fixed, both suites green |
+| 9 | External review F-01…F-08 triage + fixes | done — full drain, atomic registry snapshots, arity/timeout/validation hardening, 9/9 probe failures, both suites green |
 
 ## Out of scope
 

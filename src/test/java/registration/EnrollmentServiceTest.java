@@ -498,6 +498,63 @@ class EnrollmentServiceTest {
         assertTrue(snap.waitlistedLearners().isEmpty(), "ineligible head permanently removed");
     }
 
+    // --- Failure recovery with MULTIPLE accumulated vacancies (F-01) --------
+
+    @Test
+    void twoVacanciesFromFailedDropsAreBothFilledFromQueueBeforeANewcomer() {
+        // Two failed lookups leave two seats open behind queue [L3, L4]. The
+        // self-heal must drain BOTH vacancies from the queue before the
+        // newcomer is evaluated — the external review's F-01 repro.
+        FlakyRegistry flaky = new FlakyRegistry(registry);
+        EnrollmentService recovering = new EnrollmentService(new CourseOffering("CS101", 2, PREREQ), flaky);
+        recovering.enroll(L1);
+        recovering.enroll(L2);
+        recovering.enroll(L3); // queue: L3
+        recovering.enroll(L4); // queue: L3, L4
+
+        flaky.fail = true;
+        assertThrows(IllegalStateException.class, () -> recovering.drop(L1));
+        assertThrows(IllegalStateException.class, () -> recovering.drop(L2));
+        // Anomalous state: enrolled [], queue [L3, L4], two seats open.
+        flaky.fail = false;
+
+        assertEquals(EnrollmentOutcome.WAITLISTED, recovering.enroll(L5).outcome(),
+                "both open seats belong to the older queued learners, not the newcomer");
+        EnrollmentSnapshot snap = recovering.snapshot();
+        assertEquals(List.of(L3, L4), snap.enrolledLearners(),
+                "both vacancies drained in FIFO order before the newcomer is admitted");
+        assertEquals(List.of(L5), snap.waitlistedLearners(),
+                "newcomer waits at the tail");
+    }
+
+    @Test
+    void dropDrainsAnAccumulatedBacklogNotJustTheSeatItFrees() {
+        // One seat already sits open from an earlier failed lookup; this drop
+        // frees a second. The drain must fill BOTH from the backlog.
+        FlakyRegistry flaky = new FlakyRegistry(registry);
+        EnrollmentService recovering = new EnrollmentService(new CourseOffering("CS101", 2, PREREQ), flaky);
+        recovering.enroll(L1);
+        recovering.enroll(L2);
+        recovering.enroll(L3); // queue: L3
+        recovering.enroll(L4); // queue: L3, L4
+
+        flaky.fail = true;
+        assertThrows(IllegalStateException.class, () -> recovering.drop(L1));
+        // Anomalous state: enrolled [L2], queue [L3, L4], one seat open.
+        flaky.fail = false;
+
+        EnrollmentResult second = recovering.drop(L2);
+        assertEquals(EnrollmentOutcome.DROPPED_AND_PROMOTED, second.outcome());
+        assertEquals(L3, second.promotedLearnerId(),
+                "result reports the first (FIFO) promoted learner");
+
+        EnrollmentSnapshot snap = recovering.snapshot();
+        assertEquals(List.of(L3, L4), snap.enrolledLearners(),
+                "the pre-existing vacancy is drained too, not only the seat this drop freed");
+        assertTrue(snap.waitlistedLearners().isEmpty(), "backlog fully drained");
+        assertEquals(0, snap.availableSeats());
+    }
+
     // --- Boundary Unicode behavior (F7/D4) ----------------------------------
 
     @Test

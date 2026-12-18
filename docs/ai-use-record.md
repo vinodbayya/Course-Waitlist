@@ -358,9 +358,89 @@ is the concrete example of a test catching a defect in reviewed code).
 
 ---
 
+## Activity 10 — External independent code review (F-01…F-08) and fix cycle
+
+**Setup:** an independent reviewer — working read-only outside this session,
+against the submitted archive (source, tests, scripts, docs, git state) —
+produced a PASS WITH ISSUES verdict with eight findings plus a packaging
+observation. Unlike Activities 7–8, this review was *not* run as a subagent
+of this session: it examined the artifact as delivered, including re-running
+the suites itself (on **JDK 21** with `--release 21`, since its environment
+lacked JDK 25: 87/87, 21/21, coverage 94.9%/96.3% matching the recorded
+numbers, all pinned checksums matched — an honest corroboration, explicitly
+not a substitute for our JDK-25 script runs). Both P1s were then confirmed
+by the implementer against the committed code (`3d05aab`) before any fix.
+
+**Candid note:** F-01 was a real defect in the Activity-9 recovery fix — the
+code and its comment said "drain eligible heads" (plural) while the helper
+returned after the *first* promotion, and the design-spec overstated the same
+behavior. The external review caught a claim that did not match the code.
+
+**User decisions:** fix **all** findings F-01…F-08; F-01 result reporting =
+**first-promoted + documented** (no list-valued API); **no packaging script**
+(clean submission zip to be built manually at submission time from tracked
+files only).
+
+**Findings and dispositions (all fixed):**
+
+| ID | Sev | Disposition |
+|---|---|---|
+| F-01 | P1 | **Fixed.** `promoteFromWaitlist` now drains in a loop — promoting eligible heads in FIFO order while seats remain, stopping on full/empty/lookup-throw — used by both `drop` and the `enroll` self-heal. `EnrollmentResult.promotedLearnerId` reports the **first** promoted learner (user decision), documented in the record's javadoc and design-spec §4/§5/§7; the snapshot shows the full effect. Two deterministic regression tests: two accumulated vacancies drained before a newcomer; a later drop draining an existing backlog. Overstated comments corrected. |
+| F-02 | P1 | **Fixed.** The registry stores one **immutable snapshot** per learner: all writes (single, bulk, remove) go through `ConcurrentMap.compute` building `Set.copyOf` (bulk validates first, then one compute — preserving the D2 no-partial-write rule); `meetsPrerequisites` performs **one `get()`** and evaluates `containsAll` against that snapshot. Stress test = the reviewer's exact repro: a writer flips `{A}` ↔ `{B}` (remove-then-add, never both stored) while four readers evaluate `{A,B}` — eligibility must never be observed true. Design-spec §2/§3 and limitations #3 document "current = latest committed per-learner snapshot; **not** a distributed transaction". |
+| F-03 | P2 | **Fixed.** `ConcurrencyTest` javadoc and the racing-eligibility test now state explicitly that they prove *membership safety*, not eligibility-decision consistency, and cross-reference the new torn-snapshot test as the proof of the latter. |
+| F-04 | P3 | **Fixed.** `demo` and `status` now validate exact arity through a shared `requireExactArity` (usage → stderr, exit 2), same as `enroll`/`drop`; three new subprocess tests (surplus `demo`, `status`, `enroll`). |
+| F-05 | P3 | **Fixed.** The subprocess helper redirects output to a temp file, calls `waitFor(30s)` **before** any read, destroys the child on timeout (partial output preserved for diagnostics), then reads. Both old subprocess tests refactored onto it. |
+| F-06 | P3 | **Fixed.** `EnrollmentSnapshot`'s compact constructor validates cross-field invariants: enrolled ≤ capacity, no duplicate IDs in either list, no learner in both lists. Four tests incl. the accepted boundary (enrolled == capacity). |
+| F-07 | P3 | **Fixed.** Design-spec §8 rewritten: O(1) expected set membership, O(W) deque traversal/cancellation, O(k) promotion walk with k ≤ W — no more self-contradiction. |
+| F-08 | P3 | **Fixed.** The registry strips learner IDs at every entry point (same rule as the service), the interface javadoc states the canonical-ID contract for implementors, and two tests pin padded-ID parity (record/find/remove through padded forms; Unicode-blank rejection). |
+| Packaging | — | Not a repository defect (`.gitignore` already excludes jars, coverage, `.DS_Store`). Per user decision no script was added; the clean archive is built manually at submission from `git ls-files` (tracked files only). |
+
+**Verification (executed on Corretto 25.0.5.1):** pre-fix probe — the nine
+key new regression tests compiled against the pre-fix sources at `3d05aab`:
+**9/9 failed there** (F-01: newcomer enrolled instead of waitlisted and
+`[L3]` instead of `[L3,L4]`; F-04: `demo extra` ran instead of exiting 2;
+F-06: no IAE thrown; F-08: padded record not found; F-02: **530 torn
+eligibility observations** — the probabilistic stress test caught the defect
+decisively on this run). Final: 101/101 JUnit, 21/21 acceptance, demo
+unchanged, 95.5% line / 96.8% branch, `git diff --check` clean, manual diff
+review of the production changes performed before committing.
+
+---
+
 ## Verification evidence
 
-### Current: after Activity 9 (review fixes)
+### Current: after Activity 10 (external-review fixes)
+
+Executed with Corretto 25.0.5.1 LTS; all runs green:
+
+| Command | Result |
+|---|---|
+| `./scripts/test.sh` | **101/101 JUnit tests** (was 87), checksum OK (6.1.3), `-Xlint:all -Werror` clean on main *and* test sources |
+| `./scripts/acceptance.sh` | **21/21 acceptance checks** |
+| `./scripts/demo.sh` | unchanged end-to-end output |
+| `./scripts/coverage.sh` | JaCoCo 0.8.16, checksum OK — **95.5% line / 96.8% branch** |
+| pre-fix probe (HEAD `3d05aab`) | **9/9 regression tests FAIL** against pre-fix sources, incl. 530 torn reads observed by the F-02 stress test |
+
+Coverage progression (JaCoCo, line / branch):
+
+| Stage | Line | Branch |
+|---|---|---|
+| Baseline (before coverage work) | 59.1% | 60.3% |
+| After Activity 6 (coverage increase) | 94.6% | 93.3% |
+| After Activity 9 (review fixes) | 94.9% | 96.3% |
+| **After Activity 10 (external-review fixes)** | **95.5%** | **96.8%** |
+
+Per-class after Activity 10: registry 100% (back to full after covering the
+two new snapshot-write branches), `CourseOffering` 100%, `EnrollmentResult`
+100%, `EnrollmentSnapshot` 100%, `EnrollmentOutcome` 100%, CLI command enum
+100%, `EnrollmentService` 96.7% line (the 2 missed lines are the documented
+defense-in-depth capacity-restore guard, reachable only via a registry
+reentering the service mid-lookup — kept deliberately), `RegistrationCli`
+85.5% line (the 8 missed lines are `System.exit(2)`/exact-arity paths,
+exercised by subprocess tests which the parent JVM's JaCoCo agent does not
+instrument).
+
+### After Activity 9 (review fixes)
 
 Executed with Corretto 25.0.5.1 LTS; all runs green:
 
@@ -543,7 +623,10 @@ fit the brief, and be prepared to explain why a single intrinsic monitor
 Two **fresh-context, read-only AI reviews** were subsequently run as separate
 subagents with no memory of the implementation (Activities 7 and 8 — an
 independent senior-engineering review and an adversarial test-scenario
-review), and their findings were triaged and fixed in Activity 9. This
-reduces (but does not eliminate) same-conversation bias: the reviews share
-the same underlying model family as the implementer. **No separate human
-reviewer has reviewed this artifact.**
+review), and their findings were triaged and fixed in Activity 9. An
+**external independent review of the delivered archive** (Activity 10 —
+read-only, outside this session, re-running the suites itself on JDK 21)
+produced two P1 correctness findings and six smaller ones, all confirmed and
+fixed. These reduce (but do not eliminate) same-conversation bias: the
+reviews share the same underlying model family as the implementer. **No
+separate human reviewer has reviewed this artifact.**

@@ -14,6 +14,13 @@
    current, reliable eligibility and define how prerequisite changes are
    synchronized — including the case where the lookup is a remote call, which
    must not be made while holding the instance monitor in production.
+   "Current" for this implementation means *the latest committed per-learner
+   completion snapshot at the moment of the call*: writes replace a learner's
+   whole set atomically and one eligibility decision reads exactly one
+   snapshot, so a multi-prerequisite check can never see a torn view. That is
+   per-learner atomicity within one JVM — **not** a distributed transaction
+   spanning a real prerequisite source and the enrollment store; a production
+   design must define the transactional boundary across both.
 4. **Lookup failures during promotion surface to the caller.** The drop itself
    remains applied; the queue candidate remains at the head and the seat stays
    open. The next enrollment request self-heals that state (eligible queue

@@ -74,4 +74,37 @@ class EnrollmentSnapshotTest {
         assertThrows(IllegalArgumentException.class,
                 () -> new EnrollmentSnapshot("X", -3, List.of(), List.of()));
     }
+
+    // --- Cross-field invariants (F-06) --------------------------------------
+
+    @Test
+    void enrolledListLargerThanCapacityIsRejected() {
+        assertThrows(IllegalArgumentException.class,
+                () -> new EnrollmentSnapshot("X", 1, List.of("L1", "L2"), List.of()),
+                "more enrolled learners than capacity describes an impossible state");
+    }
+
+    @Test
+    void enrolledExactlyAtCapacityIsAccepted() {
+        // Boundary: full is valid; only above-capacity is not.
+        EnrollmentSnapshot full = new EnrollmentSnapshot("X", 2, List.of("L1", "L2"), List.of("L3"));
+        assertEquals(0, full.availableSeats());
+    }
+
+    @Test
+    void duplicateIdsWithinEitherListAreRejected() {
+        assertThrows(IllegalArgumentException.class,
+                () -> new EnrollmentSnapshot("X", 3, List.of("L1", "L1"), List.of()),
+                "duplicate enrolled IDs");
+        assertThrows(IllegalArgumentException.class,
+                () -> new EnrollmentSnapshot("X", 3, List.of(), List.of("L2", "L2")),
+                "duplicate waitlisted IDs");
+    }
+
+    @Test
+    void learnerInBothListsIsRejected() {
+        assertThrows(IllegalArgumentException.class,
+                () -> new EnrollmentSnapshot("X", 2, List.of("L1"), List.of("L1")),
+                "dual membership violates the one-active-membership rule");
+    }
 }

@@ -1,12 +1,17 @@
 package registration;
 
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Immutable defensive view of the service state.
  *
  * <p>The lists are copies taken under the service lock; mutating them is
- * impossible and mutating them would not affect service state in any case.</p>
+ * impossible and mutating them would not affect service state in any case.
+ * The canonical constructor also enforces the cross-field invariants of a
+ * state the service can actually be in: enrolled never exceeds capacity, no
+ * duplicate IDs within either list, and no learner in both lists at once.</p>
  *
  * @param offeringId        offering identifier
  * @param capacity          maximum enrolled learners
@@ -28,6 +33,26 @@ public record EnrollmentSnapshot(
         }
         enrolledLearners = List.copyOf(enrolledLearners);
         waitlistedLearners = List.copyOf(waitlistedLearners);
+        // Cross-field invariants: reject any state the service could never
+        // produce, so a snapshot is always a valid description of a state.
+        if (enrolledLearners.size() > capacity) {
+            throw new IllegalArgumentException("enrolled learners (" + enrolledLearners.size()
+                    + ") exceed capacity (" + capacity + ")");
+        }
+        Set<String> enrolledSet = new HashSet<>(enrolledLearners);
+        if (enrolledSet.size() != enrolledLearners.size()) {
+            throw new IllegalArgumentException("duplicate enrolled learner IDs");
+        }
+        Set<String> waitlistedSet = new HashSet<>(waitlistedLearners);
+        if (waitlistedSet.size() != waitlistedLearners.size()) {
+            throw new IllegalArgumentException("duplicate waitlisted learner IDs");
+        }
+        for (String id : waitlistedSet) {
+            if (enrolledSet.contains(id)) {
+                throw new IllegalArgumentException(
+                        "learner must not be enrolled and waitlisted at once: " + id);
+            }
+        }
     }
 
     public int enrolledCount() {

@@ -24,6 +24,15 @@ import java.util.Set;
  * contract; other implementations must not drift from it, because the service's
  * behavior for prerequisite-free offerings depends on it.</p>
  *
+ * <p><b>Canonical IDs:</b> the service strips Unicode whitespace from learner
+ * IDs before every call, so implementations receive canonical IDs from the
+ * service. The registry is also a public input boundary in this slice:
+ * {@link InMemoryPrerequisiteRegistry} applies the same {@code strip()}
+ * normalization at its own entry points, so a completion recorded under a
+ * padded ID is found under the canonical one. Other implementations must
+ * either normalize the same way or document that they require canonical
+ * IDs.</p>
+ *
  * <p><b>No reentrancy:</b> implementations must not call back into the
  * {@code EnrollmentService} from within a lookup. The service guards against
  * it (queue-head re-validation and a capacity re-check after every lookup),

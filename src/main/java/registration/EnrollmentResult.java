@@ -4,9 +4,17 @@ package registration;
  * Result of an enrollment or drop request: the outcome plus, for
  * {@link EnrollmentOutcome#DROPPED_AND_PROMOTED}, the promoted learner's ID.
  *
+ * <p>A drop normally frees exactly one seat and promotes exactly one learner,
+ * so the ID identifies <em>the</em> promotion. When a failure-recovery state
+ * has accumulated several open seats, one operation can promote multiple
+ * learners in FIFO order; the result then carries the <b>first</b> promoted
+ * ID, and {@code snapshot()} shows the full effect. Self-heal promotions
+ * triggered inside {@code enroll} are likewise visible only in the snapshot,
+ * because that result reports the caller's own outcome.</p>
+ *
  * @param outcome          the explicit outcome of the request
- * @param promotedLearnerId learner promoted by this drop, or {@code null} when
- *                          no promotion occurred
+ * @param promotedLearnerId first learner promoted by this operation, or
+ *                          {@code null} when no promotion occurred
  */
 public record EnrollmentResult(EnrollmentOutcome outcome, String promotedLearnerId) {
 

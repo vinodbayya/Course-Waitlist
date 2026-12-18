@@ -23,9 +23,12 @@ import java.util.Objects;
  * <p>Checked at request time and revalidated immediately before promotion
  * using the registry's <em>current</em> records. During promotion the queue is
  * walked from the head: an ineligible head is permanently removed and traversal
- * continues; the first eligible learner is promoted; if none remains the seat
- * stays vacant. A lookup failure propagates to the caller and never removes the
- * candidate being inspected.</p>
+ * continues; eligible learners are promoted in FIFO order while seats remain
+ * (a normal drop frees one seat and so promotes exactly one; only a
+ * failure-recovery state that has accumulated several vacancies promotes
+ * more); if no eligible learner remains the seat stays vacant. A lookup
+ * failure propagates to the caller and never removes the candidate being
+ * inspected.</p>
  *
  * <h2>Concurrency</h2>
  * <p>All reads and mutations of enrollment/waitlist state happen in
@@ -63,10 +66,13 @@ public final class EnrollmentService {
      * {@link EnrollmentOutcome#ALREADY_WAITLISTED} without mutating state.</p>
      *
      * <p>When a seat is open while the queue is non-empty (only reachable
-     * after a failed promotion lookup), eligible queue heads are drained first,
-     * so a new request never bypasses the queue. If that drain's eligibility
-     * lookup throws, the exception propagates with the same partial-walk
-     * semantics as {@link #drop(String)}.</p>
+     * after a failed promotion lookup), <em>all</em> eligible queue heads are
+     * drained first — however many vacancies have accumulated — so a new
+     * request never bypasses the queue. If that drain's eligibility lookup
+     * throws, the exception propagates with the same partial-walk semantics
+     * as {@link #drop(String)}. Promotions performed by this self-heal are
+     * not reported in the result (the outcome is the caller's own); the
+     * snapshot shows their effect.</p>
      */
     public synchronized EnrollmentResult enroll(String learnerId) {
         String id = normalize(learnerId);
@@ -83,9 +89,9 @@ public final class EnrollmentService {
             return EnrollmentResult.of(EnrollmentOutcome.PREREQUISITE_NOT_MET);
         }
         // Self-heal: an open seat alongside a non-empty queue can only exist
-        // after a failed promotion lookup (see drop). Drain eligible heads
-        // first so a new request can never jump the queue; with an empty queue
-        // this is a no-op and behavior is unchanged.
+        // after a failed promotion lookup (see drop). Drain every eligible
+        // head while seats remain so a new request can never jump the queue;
+        // with an empty queue this is a no-op and behavior is unchanged.
         if (!waitlist.isEmpty() && enrolled.size() < offering.capacity()) {
             promoteFromWaitlist();
         }
@@ -98,13 +104,17 @@ public final class EnrollmentService {
     }
 
     /**
-     * Drops an enrolled learner (promoting the next eligible waitlisted learner
-     * when one exists) or cancels an active waitlist entry.
+     * Drops an enrolled learner (promoting eligible waitlisted learners into
+     * every open seat, normally exactly one) or cancels an active waitlist
+     * entry.
      *
      * <p>Unknown or repeated drops return {@link EnrollmentOutcome#NOT_ENROLLED}
      * without mutating state. If the eligibility lookup throws during
      * promotion, the drop remains applied, the inspected candidate stays at the
-     * head of the queue, the seat stays open, and the exception propagates.</p>
+     * head of the queue, the seat stays open, and the exception propagates.
+     * When several seats are open (only reachable after earlier failed
+     * lookups), the drain promotes in FIFO order and the result carries the
+     * <em>first</em> promoted ID; the snapshot shows the full effect.</p>
      */
     public synchronized EnrollmentResult drop(String learnerId) {
         String id = normalize(learnerId);
@@ -141,17 +151,24 @@ public final class EnrollmentService {
 
     /**
      * Walks the waitlist from the head while seats remain: permanently removes
-     * ineligible heads, promotes the first eligible learner, and stops. Never
-     * removes the candidate whose eligibility lookup fails — that exception
-     * propagates with the candidate still queued.
+     * ineligible heads and promotes eligible learners in FIFO order until the
+     * offering is full or the queue is exhausted. Never removes the candidate
+     * whose eligibility lookup fails — that exception propagates with the
+     * candidate still queued.
      *
-     * <p>Only called from {@link #drop(String)} while holding this instance's
-     * monitor; not synchronized itself.</p>
+     * <p>Normally called once per freed seat, so exactly one learner is
+     * promoted. A failure-recovery state can have accumulated several
+     * vacancies, in which case this drain fills all of them from the queue
+     * before any newcomer is admitted.</p>
      *
-     * @return the promoted learner ID, or {@code null} if the seat stays vacant
-     *         (queue empty or no eligible candidate remains)
+     * <p>Only called from {@link #drop(String)} and {@link #enroll(String)}
+     * while holding this instance's monitor; not synchronized itself.</p>
+     *
+     * @return the first promoted learner ID (FIFO), or {@code null} when no
+     *         promotion occurred (queue empty or no eligible candidate)
      */
     private String promoteFromWaitlist() {
+        String firstPromoted = null;
         // Capacity term at the top is defense-in-depth: by invariant a seat is
         // always open when this is called (drop just freed one, enroll checked).
         while (enrolled.size() < offering.capacity() && !waitlist.isEmpty()) {
@@ -177,12 +194,15 @@ public final class EnrollmentService {
             // never be exceeded even if that assumption ever breaks.
             if (enrolled.size() < offering.capacity()) {
                 enrolled.add(head);
-                return head;
+                if (firstPromoted == null) {
+                    firstPromoted = head;
+                }
+                continue; // keep draining while seats remain
             }
             waitlist.addFirst(head);
-            return null;
+            break;
         }
-        return null;
+        return firstPromoted;
     }
 
     /** @return the stripped ID, or {@code null} when the input is null/blank */

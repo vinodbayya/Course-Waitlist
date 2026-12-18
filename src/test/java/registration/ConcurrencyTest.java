@@ -11,6 +11,8 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -22,6 +24,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * capacity, uniqueness, membership exclusivity, and full accounting — never
  * queue order. Exact FIFO ordering is verified sequentially in
  * {@link EnrollmentServiceTest}.
+ *
+ * <p><b>Scope note:</b> the racing-eligibility tests here prove that flipping
+ * prerequisite state during a promotion walk cannot corrupt <em>membership</em>
+ * (capacity, exclusivity, accounting). They do <b>not</b> prove that an
+ * eligibility <em>decision</em> observed one consistent prerequisite set —
+ * that different property is pinned by
+ * {@link #eligibilityDecisionNeverObservesATornMultiPrerequisiteSnapshot()}.</p>
  */
 class ConcurrencyTest {
 
@@ -369,6 +378,8 @@ class ConcurrencyTest {
         }
         // Flip eligibility of queued learners while the promotion walks them:
         // outcomes are racy by design; only safety invariants are asserted.
+        // (Membership safety, NOT eligibility-decision consistency — see the
+        // torn-snapshot test below for that property.)
         tasks.add(() -> {
             for (int i = 0; i < 200; i++) {
                 for (String id : queuedIds) {
@@ -398,6 +409,54 @@ class ConcurrencyTest {
         }
         // Queued learners may legitimately vanish (removed as ineligible heads
         // mid-walk by policy) — only membership safety is asserted here.
+    }
+
+    @Test
+    void eligibilityDecisionNeverObservesATornMultiPrerequisiteSnapshot() throws Exception {
+        // F-02: a containsAll over a mutable shared set is a SEQUENCE of
+        // single-key reads, so a reader could once observe prerequisite A
+        // before its removal and prerequisite B after its insertion — a
+        // "true" for a state that never existed. The registry now stores one
+        // immutable snapshot per learner: a writer flips {ALG101} <-> {PHY101}
+        // (remove-then-add, so the two are NEVER both stored), while readers
+        // repeatedly evaluate the two-prerequisite requirement. The external
+        // review reproduced the torn read against the pre-fix code; here the
+        // observation must be impossible.
+        InMemoryPrerequisiteRegistry registry = new InMemoryPrerequisiteRegistry();
+        registry.recordCompletion("L1", "ALG101");
+        Set<String> required = Set.of("ALG101", "PHY101");
+        AtomicBoolean writing = new AtomicBoolean(true);
+        AtomicLong tornObservations = new AtomicLong();
+
+        List<java.util.concurrent.Callable<Void>> tasks = new ArrayList<>();
+        tasks.add(() -> {
+            for (int i = 0; i < 20_000; i++) {
+                registry.removeCompletion("L1", "ALG101");  // {ALG101} -> {}
+                registry.recordCompletion("L1", "PHY101");  // {} -> {PHY101}
+                registry.removeCompletion("L1", "PHY101");  // {PHY101} -> {}
+                registry.recordCompletion("L1", "ALG101");  // {} -> {ALG101}
+            }
+            writing.set(false);
+            return null;
+        });
+        for (int reader = 0; reader < 4; reader++) {
+            tasks.add(() -> {
+                while (writing.get()) {
+                    if (registry.meetsPrerequisites("L1", required)) {
+                        tornObservations.incrementAndGet();
+                    }
+                }
+                return null;
+            });
+        }
+        runConcurrently(tasks);
+
+        assertEquals(0, tornObservations.get(),
+                "the writer never stores both prerequisites, so eligibility must never be true");
+        // Final state is a valid single-side snapshot either way.
+        assertTrue(registry.meetsPrerequisites("L1", Set.of("ALG101"))
+                        || registry.meetsPrerequisites("L1", Set.of("PHY101")),
+                "registry still holds exactly one side after the race");
     }
 
     @Test
