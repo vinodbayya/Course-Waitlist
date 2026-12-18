@@ -136,6 +136,16 @@ public final class RegistrationCli {
 
         // 14. A dropped learner may re-enroll and takes the vacant seat.
         System.out.println("enroll CARA  -> " + service.enroll("CARA") + "   (re-enrolment after drop)");
+
+        // 15. IDs are whitespace-normalized: a padded duplicate resolves to
+        // the same learner (contrast with the blank ID in step 13).
+        System.out.println("enroll \"  CARA  \" -> " + service.enroll("  CARA  ")
+                + "   (padded duplicate, same learner)");
+
+        // 16. Re-enrolment is not seat-only: with the offering full again, a
+        // dropped learner re-joining queues like any other request.
+        System.out.println("enroll ASHA  -> " + service.enroll("ASHA")
+                + "   (re-enrolment while full -> queues)");
         System.out.println("final state  -> " + service.snapshot());
     }
 

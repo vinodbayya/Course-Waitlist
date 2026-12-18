@@ -21,7 +21,8 @@ Its `demo` scenario walks all ten outcomes and the key policies end to end —
 FIFO promotion, duplicate idempotency, mid-queue cancellation, an eligibility
 lapse that removes an ineligible queue head and promotes the next eligible
 learner, a vacant seat that stays vacant for ineligible requesters, blank-ID
-rejection, and re-enrolment after a drop.
+rejection (contrasted with whitespace-normalized duplicates), re-enrolment
+into a freed seat, and re-enrolment queueing behind a full offering.
 
 Capacity is an immutable offering attribute set at construction (§3.1) — not
 a configurable policy — and the service enforces the generic §4 invariant

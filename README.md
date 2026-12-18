@@ -69,9 +69,12 @@ duplicate enrollment and duplicate waitlist joins, FIFO promotion on drop,
 mid-queue cancellation (relative order preserved), an ineligible request
 rejected even while the offering is full, an eligibility lapse that removes
 the ineligible queue head and promotes the next eligible learner, a drop with
-no eligible candidate leaving the seat vacant, blank-ID rejection, and
-re-enrolment after a successful drop — printing a snapshot after each
-state-changing step. All ten documented outcomes appear in the output.
+no eligible candidate leaving the seat vacant, blank-ID rejection
+(contrasted with a whitespace-padded duplicate that normalizes to the same
+learner), re-enrolment after a successful drop taking the vacant seat, and a
+dropped learner re-joining a full offering by queueing — printing a
+snapshot after each state-changing step. All ten documented outcomes appear
+in the output.
 
 Capacity 2 is a deliberate demo choice for a compact walkthrough — not a
 design assumption. Capacity is an immutable offering attribute set at

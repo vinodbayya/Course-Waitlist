@@ -91,7 +91,7 @@ class RegistrationCliTest {
         assertTrue(out.contains("NOT_ENROLLED"), "repeated drop shown");
         assertTrue(out.contains("WAITLIST_CANCELLED"), "cancellation shown");
         assertTrue(out.contains("enrolledLearners=[BEN, CARA]"), "state after first promotion");
-        assertTrue(out.contains("waitlistedLearners=[]"), "final queue state");
+        assertTrue(out.contains("waitlistedLearners=[]"), "queue drained after skip-and-remove");
 
         // Scenarios demonstrated since Activity 12 (demo-coverage enhancement).
         assertTrue(out.contains("enroll FRANK -> WAITLISTED"), "queue filled to four");
@@ -107,9 +107,16 @@ class RegistrationCliTest {
         assertTrue(out.contains("availableSeats -> 1"), "freed seat stays vacant");
         assertTrue(out.contains("enroll \"   \" -> INVALID_REQUEST"), "blank learner ID rejected");
         assertTrue(out.contains("enroll CARA  -> ENROLLED"), "re-enrolment after a successful drop");
+
+        // Scenarios demonstrated since Activity 14 (demo tail: normalization +
+        // re-enrolment into the waitlist).
+        assertTrue(out.contains("enroll \"  CARA  \" -> ALREADY_ENROLLED"),
+                "whitespace-padded ID normalizes to the same learner");
+        assertTrue(out.contains("enroll ASHA  -> WAITLISTED   (re-enrolment while full"),
+                "dropped learner re-joining a full offering queues, not enrolls");
         assertTrue(out.contains("final state  -> EnrollmentSnapshot[offeringId=CS101-2026, "
-                        + "capacity=2, enrolledLearners=[FRANK, CARA], waitlistedLearners=[]]"),
-                "vacant seat reclaimed, final enrolled state");
+                        + "capacity=2, enrolledLearners=[FRANK, CARA], waitlistedLearners=[ASHA]]"),
+                "re-enrolled seat plus re-enqueued dropped learner in the final state");
     }
 
     @Test

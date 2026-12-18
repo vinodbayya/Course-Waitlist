@@ -4,8 +4,10 @@
 # duplicate enrollment and duplicate waitlist joins, FIFO promotion on drop,
 # mid-queue cancellation, an ineligible request, an eligibility lapse that
 # removes an ineligible queue head and promotes the next eligible learner, a
-# vacant seat nobody may take, blank-ID rejection, and re-enrolment after a
-# successful drop. Prints a snapshot after each state-changing step.
+# vacant seat nobody may take, blank-ID rejection (contrasted with a padded ID
+# that normalizes to the same learner), and re-enrolment both into the freed
+# seat and into the waitlist when the offering is full again. Prints a
+# snapshot after each state-changing step.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source scripts/common.sh

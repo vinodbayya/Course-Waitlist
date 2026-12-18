@@ -335,6 +335,12 @@ public final class AcceptanceSelfTest {
                 "demo shows blank learner ID rejection");
         assertTrue(out.contains("enroll CARA  -> ENROLLED"),
                 "demo shows re-enrolment after a successful drop");
+        assertTrue(out.contains("enroll \"  CARA  \" -> ALREADY_ENROLLED"),
+                "demo shows whitespace-normalized duplicate ID");
+        assertTrue(out.contains("enroll ASHA  -> WAITLISTED   (re-enrolment while full"),
+                "demo shows re-enrolment queueing when the offering is full");
+        assertTrue(out.contains("waitlistedLearners=[ASHA]"),
+                "demo final state carries the re-enqueued learner");
     }
 
     private static void vacantSeatWhenNoneEligible() {

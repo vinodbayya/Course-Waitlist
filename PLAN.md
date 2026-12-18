@@ -134,6 +134,7 @@ Other precise definitions:
 11. Second external deep code review (read-only, broader scope) — F-01…F-05 + hardening; 5/5 defect-detecting tests proven to fail against pre-fix sources, F-05 contract test pinned by design.
 12. Demo-coverage enhancement (user reviewed the proposed extension against the actual code; approved with four adjustments, all adopted) — demo now walks all 10 outcomes and six previously *undemonstrated* CLI scenarios; demonstration enhancement, not a defect fix; no pre-fix probe applies.
 13. Generic-capacity boundary test + clarification (external feedback on the demo's capacity-2 configuration; recommendation partially pre-satisfied — capacity 1/2/3/5 + 0/negative already covered) — one capacity-30/32-learner FIFO test, doc lines stating capacity is an immutable attribute not a configurable policy, no production change.
+14. Demo tail: whitespace-normalized duplicate ID + re-enrolment into the waitlist when full (both already unit-tested, previously *undemonstrated* in the CLI demo) — two lines appended after the approved 14 steps, final state now `waitlistedLearners=[ASHA]`; demonstration enhancement, not a defect fix; candidates triaged and rejections recorded in Activity 14.
 
 No secrets in prompts. No claim of "AI wrote it" for code written independently, or vice versa.
 
@@ -153,6 +154,7 @@ No secrets in prompts. No claim of "AI wrote it" for code written independently,
 | 10 | Second external review F-01…F-05 + hardening | done — normalization parity, bounded concurrency helper, snapshot invariants, doc contracts, 5/5 probe failures, both suites green |
 | 11 | Demo-coverage enhancement (user-reviewed proposal) | done — 14-step scenario, 10/10 outcomes, 7 new acceptance checks, measured 96.1% line / 97.0% branch, both suites green |
 | 12 | Generic-capacity boundary test + clarification (external feedback) | done — capacity-30/32-learner FIFO test (108 JUnit), doc lines on immutable capacity vs. fixed policies, both suites green |
+| 13 | Demo tail: normalization + re-enrolment-into-queue | done — 2 lines appended after the approved 14 steps, 108 JUnit / 21 acceptance, measured 96.1% line / 97.0% branch |
 
 ## Out of scope
 

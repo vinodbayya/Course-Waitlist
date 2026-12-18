@@ -588,9 +588,90 @@ probe applies — no defect in the implementation was being fixed.
 
 ---
 
+## Activity 14 — Demo tail: whitespace normalization and re-enrolment into the waitlist
+
+**Type:** demonstration-coverage enhancement, **not a defect correction** —
+same framing as Activity 12. Both added behaviors were already unit-tested
+(`normalize()` at `EnrollmentService`; one-active-membership re-enrolment);
+they were *undemonstrated in the manual CLI demo*. The production change is
+two appended `println` statements in `RegistrationCli.runDemo`.
+
+**Trigger:** asked what else the demo could cover after Activity 12. An
+inventory of candidates was taken against the actual code and triaged:
+
+| Candidate | Disposition |
+|---|---|
+| Whitespace-normalized duplicate ID | **added** — one line, real policy, previously invisible |
+| Re-enrolment into the waitlist when full | **added** — two lines, completes the re-enrolment story (seat *and* queue) |
+| Snapshot immutability (mutating a copied list) | rejected — try/catch print is clunky in a linear walkthrough; covered by tests |
+| Vacuous-truth (no-prerequisite) offering | rejected — would overturn the exclusion documented in Activity 12 (needs a second offering) |
+| Consecutive ineligible heads | rejected — would alter the externally approved 14-step narrative |
+| Registry failure / self-heal / partial walk | rejected (again) — would require failure-injection hooks in the production CLI; `jshell-scenarios.md` covers it |
+| Concurrency | rejected (again) — nondeterministic output |
+
+**What the demo now shows:** the approved 14 steps run **unchanged and in
+order**; two lines append after step 14:
+
+1. `enroll "  CARA  " -> ALREADY_ENROLLED` — contrasted with step 13's
+   blank ID → `INVALID_REQUEST`: blank is rejected, padded normalizes to the
+   same learner.
+2. `enroll ASHA  -> WAITLISTED` — ASHA dropped in step 4; after CARA's
+   re-enrolment the offering is full again, so a dropped learner re-joining
+   **queues like anyone else**. Final state:
+   `enrolledLearners=[FRANK, CARA], waitlistedLearners=[ASHA]`.
+
+Wording discipline maintained: *previously undemonstrated, not missing*.
+
+**Verification (executed on Corretto 25.0.5.1, measured):** demo output
+eyeballed (18 outcome-bearing lines; final state `[FRANK, CARA]` /
+`[ASHA]`); **108/108 JUnit** (assertions added to existing tests — count
+unchanged from Activity 13; final-state pin updated to `[ASHA]`,
+`waitlistedLearners=[]` re-labelled because it now occurs mid-flow after the
+skip-and-remove promotion), **21/21 acceptance** (4 scenario-specific checks
+added to `cliDemoSmoke`), coverage **measured 96.1% line / 97.0% branch**
+(the change is in-process demo lines plus tests), `bash -n` clean,
+`git diff --check` clean, manual diff review performed. No pre-fix probe
+applies — no defect was being fixed.
+
+---
+
 ## Verification evidence
 
-### Current: after Activity 13 (generic-capacity boundary test)
+### Current: after Activity 14 (demo tail: normalization + re-enrolment-into-queue)
+
+Executed with Corretto 25.0.5.1 LTS; all runs green:
+
+| Command | Result |
+|---|---|
+| `./scripts/test.sh` | **108/108 JUnit tests** (count unchanged from Activity 13; demo final-state pin updated + 2 assertions added, `cliDemoSmoke` +4), checksum OK (6.1.3), `-Xlint:all -Werror` clean on main *and* test sources |
+| `./scripts/acceptance.sh` | **21/21 acceptance checks** (4 scenario-specific checks added to `cliDemoSmoke`) |
+| `./scripts/demo.sh` | 14 approved steps unchanged + 2 appended (normalized duplicate, re-enrolment-into-queue) — **18 outcome-bearing lines**, final state `[FRANK, CARA]` / `[ASHA]` |
+| `./scripts/coverage.sh` | JaCoCo 0.8.16, checksum OK, `--fail-if-no-tests` — **measured 96.1% line / 97.0% branch** |
+| `bash -n scripts/*.sh` | clean |
+| pre-fix probe | **not applicable** — Activity 14 is a demonstration enhancement, not a defect fix |
+
+Coverage progression (JaCoCo, line / branch):
+
+| Stage | Line | Branch |
+|---|---|---|
+| Baseline (before coverage work) | 59.1% | 60.3% |
+| After Activity 6 (coverage increase) | 94.6% | 93.3% |
+| After Activity 9 (review fixes) | 94.9% | 96.3% |
+| After Activity 10 (first external-review fixes) | 95.5% | 96.8% |
+| After Activity 11 (second external-review fixes) | 95.8% | 97.0% |
+| After Activity 12 (demo-coverage enhancement) | 96.1% | 97.0% |
+| After Activity 13 (generic-capacity boundary test) | 96.1% | 97.0% |
+| **After Activity 14 (demo tail)** | **96.1%** | **97.0%** |
+
+Per-class after Activity 14: registry 100%, `CourseOffering` 100%,
+`EnrollmentResult` 100%, `EnrollmentSnapshot` 100%, `EnrollmentOutcome` 100%,
+CLI command enum 100%, `EnrollmentService` 96.7% line (the 2 missed lines
+remain the documented defense-in-depth capacity-restore guard),
+`RegistrationCli` 89.0% line (the 8 missed lines remain the
+`System.exit(2)`/exact-arity paths exercised only by uninstrumented
+subprocesses; the demo lines are all covered in-process).
+
+### After Activity 13 (generic-capacity boundary test)
 
 Executed with Corretto 25.0.5.1 LTS; all runs green:
 
