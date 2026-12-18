@@ -3,6 +3,7 @@ package registration;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
@@ -353,6 +354,60 @@ class EnrollmentServiceTest {
         assertEquals(List.of(L4, L5, "L6"), snap.enrolledLearners());
         assertTrue(snap.waitlistedLearners().isEmpty());
         assertEquals(0, snap.availableSeats());
+    }
+
+    // --- Capacity boundary: generic over any positive capacity --------------
+
+    @Test
+    void capacityIsGenericBeyondTheDemoSizeWithFifoPromotion() {
+        // Capacity-boundary test, NOT a performance benchmark: proves the
+        // service enforces generic capacity management for any positive
+        // capacity — the demo's 2-seat offering is a configuration choice,
+        // not a design assumption. Eligibility and FIFO remain fixed policies.
+        List<String> learners = new ArrayList<>();
+        for (int i = 1; i <= 32; i++) {
+            String id = String.format("L%02d", i); // zero-padded: no clash with L1..L5
+            learners.add(id);
+            registry.recordCompletion(id, "ALG101");
+        }
+        EnrollmentService large = serviceWithCapacity(30);
+
+        for (int i = 0; i < 30; i++) {
+            assertEquals(EnrollmentOutcome.ENROLLED, large.enroll(learners.get(i)).outcome(),
+                    "the first 30 learners take the seats");
+        }
+        assertEquals(EnrollmentOutcome.WAITLISTED, large.enroll(learners.get(30)).outcome(),
+                "learner 31 queues");
+        assertEquals(EnrollmentOutcome.WAITLISTED, large.enroll(learners.get(31)).outcome(),
+                "learner 32 queues");
+
+        // Snapshot BEFORE promotion.
+        EnrollmentSnapshot full = large.snapshot();
+        assertEquals(30, full.enrolledLearners().size(), "capacity filled exactly");
+        assertEquals(0, full.availableSeats());
+        assertEquals(List.of(learners.get(30), learners.get(31)), full.waitlistedLearners(),
+                "queue holds the two latecomers in FIFO arrival order");
+
+        // Promotion: the freed seat goes to the EARLIEST queued learner.
+        assertEquals(learners.get(30), large.drop(learners.get(0)).promotedLearnerId(),
+                "the earliest queued learner (L31) is promoted, not the most recent");
+
+        // Snapshot AFTER promotion.
+        EnrollmentSnapshot promoted = large.snapshot();
+        assertEquals(30, promoted.enrolledLearners().size(), "seat refilled, never exceeded");
+        assertEquals(0, promoted.availableSeats());
+        assertEquals(List.of(learners.get(31)), promoted.waitlistedLearners(),
+                "remaining queued learner keeps position");
+        assertFalse(promoted.enrolledLearners().contains(learners.get(0)), "dropper removed");
+        assertEquals(learners.get(30), promoted.enrolledLearners().get(29),
+                "promoted learner joins at the tail of the enrolled list");
+
+        // A second drop drains the last queued learner as well.
+        assertEquals(learners.get(31), large.drop(learners.get(1)).promotedLearnerId(),
+                "FIFO continues with the next queued learner");
+        EnrollmentSnapshot drained = large.snapshot();
+        assertTrue(drained.waitlistedLearners().isEmpty(), "queue fully drained");
+        assertEquals(30, drained.enrolledLearners().size(), "capacity still enforced");
     }
 
     @Test

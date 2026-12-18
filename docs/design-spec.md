@@ -23,6 +23,13 @@ lapse that removes an ineligible queue head and promotes the next eligible
 learner, a vacant seat that stays vacant for ineligible requesters, blank-ID
 rejection, and re-enrolment after a drop.
 
+Capacity is an immutable offering attribute set at construction (§3.1) — not
+a configurable policy — and the service enforces the generic §4 invariant
+(`0 <= enrolledCount <= capacity`) for any positive value; the demo's
+capacity-2 offering is a deliberate choice for a compact walkthrough, and
+the suite exercises capacities 1, 2, 3, 5, and 30. Eligibility and FIFO
+ordering remain fixed policies (§9).
+
 ## 2. Data and prerequisite design
 
 - **`CourseOffering`** — immutable record: offering ID, positive capacity, and

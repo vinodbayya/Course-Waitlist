@@ -531,9 +531,99 @@ remain historically true for those cycles.
 
 ---
 
+## Activity 13 — Generic-capacity boundary test and clarification (external feedback)
+
+**Type:** test + documentation addition in response to external feedback on
+the demo's use of capacity 2. **No production code changed** (`src/main`
+untouched).
+
+**Trigger:** external review noted the demo uses a capacity-2 offering and
+recommended pinning that the implementation is not accidentally dependent on
+that size — "the business rule is generic capacity management, not a
+two-seat registration system" — via a capacity-boundary test (e.g. capacity
+1 and 5) plus a clarifying statement.
+
+**Verification before acting (honest finding: the recommendation was
+partially pre-satisfied):** the existing suite already exercised capacity
+**1** (8 JUnit + 6 acceptance usages), **2** (demo + default fixture),
+**3** (`multipleDropsPromoteInFifoOrderAcrossSeats`, acceptance
+`multiSeatPromotionChain`), **5** (acceptance concurrency, 50 learners /
+cap 5), and **0 / negative** (`zeroCapacityIsRejected`,
+`offeringRejectsNonPositiveCapacityAndBlankId`). No doc assumed capacity 2 —
+design-spec §4 states the generic invariant `0 <= enrolledCount <= capacity`.
+Reported to the reviewer rather than pretending the gap was larger than it
+was.
+
+**What was added anyway (reviewer-approved refinement):**
+
+1. **One JUnit test**, `capacityIsGenericBeyondTheDemoSizeWithFifoPromotion`
+   (`EnrollmentServiceTest`), reusing the existing `serviceWithCapacity`
+   helper with **capacity 30** and **32 programmatically generated learners**
+   (`String.format("L%02d")`, zero-padded to avoid clashing with L1..L5):
+   first 30 enrolled, 31st/32rd queued, snapshots verified **before and
+   after** promotion (seat refilled, never exceeded, queue in exact FIFO
+   arrival order, promoted learner joins the enrolled tail), then a second
+   drop drains the last queued learner. Explicit framing comment: capacity
+   boundary test, **not** a performance benchmark.
+   - An initial version of the test failed on an **assertion bug in the
+     test itself** (expected the promoted ID to equal the dropped learner;
+     the service correctly promoted the earliest queued learner, L31). The
+     test assertion was corrected — the production code was right; recorded
+     because it is exactly the kind of AI/author slip this record exists to
+     be candid about.
+2. **Doc clarifications** (README demo paragraph, design-spec §1): capacity
+   is an **immutable offering attribute set at construction — not a
+   configurable policy**; the demo's capacity 2 is a deliberate walkthrough
+   choice; the suite covers 1, 2, 3, 5, 30; eligibility and FIFO remain
+   fixed policies (§9). Wording deliberately avoids calling capacity
+   "configurable," per the brief's "no configurable policy engine" —
+   **no configurability was added**; §9's non-goals stand unchanged.
+
+**Verification (executed on Corretto 25.0.5.1, measured):** 108/108 JUnit
+(count claimed only after the suite executed; 107 → 108), 21/21 acceptance,
+demo output unchanged, coverage **measured 96.1% line / 97.0% branch**
+(test-only change — production untouched, so coverage holds), `bash -n`
+clean, `git diff --check` clean, manual diff review performed. No pre-fix
+probe applies — no defect in the implementation was being fixed.
+
+---
+
 ## Verification evidence
 
-### Current: after Activity 12 (demo-coverage enhancement)
+### Current: after Activity 13 (generic-capacity boundary test)
+
+Executed with Corretto 25.0.5.1 LTS; all runs green:
+
+| Command | Result |
+|---|---|
+| `./scripts/test.sh` | **108/108 JUnit tests** (was 107; +1 generic-capacity boundary test at capacity 30), checksum OK (6.1.3), `-Xlint:all -Werror` clean on main *and* test sources |
+| `./scripts/acceptance.sh` | **21/21 acceptance checks** (unchanged) |
+| `./scripts/demo.sh` | unchanged — 14-step scenario, all 10 outcomes |
+| `./scripts/coverage.sh` | JaCoCo 0.8.16, checksum OK, `--fail-if-no-tests` — **measured 96.1% line / 97.0% branch** (test-only change; production untouched, so coverage holds) |
+| `bash -n scripts/*.sh` | clean |
+| pre-fix probe | **not applicable** — Activity 13 adds a test and doc clarification, not a defect fix |
+
+Coverage progression (JaCoCo, line / branch):
+
+| Stage | Line | Branch |
+|---|---|---|
+| Baseline (before coverage work) | 59.1% | 60.3% |
+| After Activity 6 (coverage increase) | 94.6% | 93.3% |
+| After Activity 9 (review fixes) | 94.9% | 96.3% |
+| After Activity 10 (first external-review fixes) | 95.5% | 96.8% |
+| After Activity 11 (second external-review fixes) | 95.8% | 97.0% |
+| After Activity 12 (demo-coverage enhancement) | 96.1% | 97.0% |
+| **After Activity 13 (generic-capacity boundary test)** | **96.1%** | **97.0%** |
+
+Per-class after Activity 13: registry 100%, `CourseOffering` 100%,
+`EnrollmentResult` 100%, `EnrollmentSnapshot` 100%, `EnrollmentOutcome` 100%,
+CLI command enum 100%, `EnrollmentService` 96.7% line (the 2 missed lines
+remain the documented defense-in-depth capacity-restore guard),
+`RegistrationCli` 89.0% line (the 8 missed lines remain the
+`System.exit(2)`/exact-arity paths exercised only by uninstrumented
+subprocesses; the demo lines are all covered in-process).
+
+### After Activity 12 (demo-coverage enhancement)
 
 Executed with Corretto 25.0.5.1 LTS; all runs green:
 
@@ -545,25 +635,6 @@ Executed with Corretto 25.0.5.1 LTS; all runs green:
 | `./scripts/coverage.sh` | JaCoCo 0.8.16, checksum OK, `--fail-if-no-tests` — **measured 96.1% line / 97.0% branch** (up from 95.8/97.0) |
 | `bash -n scripts/*.sh` | clean |
 | pre-fix probe | **not applicable** — Activity 12 is a demonstration enhancement, not a defect fix |
-
-Coverage progression (JaCoCo, line / branch):
-
-| Stage | Line | Branch |
-|---|---|---|
-| Baseline (before coverage work) | 59.1% | 60.3% |
-| After Activity 6 (coverage increase) | 94.6% | 93.3% |
-| After Activity 9 (review fixes) | 94.9% | 96.3% |
-| After Activity 10 (first external-review fixes) | 95.5% | 96.8% |
-| After Activity 11 (second external-review fixes) | 95.8% | 97.0% |
-| **After Activity 12 (demo-coverage enhancement)** | **96.1%** | **97.0%** |
-
-Per-class after Activity 12: registry 100%, `CourseOffering` 100%,
-`EnrollmentResult` 100%, `EnrollmentSnapshot` 100%, `EnrollmentOutcome` 100%,
-CLI command enum 100%, `EnrollmentService` 96.7% line (the 2 missed lines
-remain the documented defense-in-depth capacity-restore guard),
-`RegistrationCli` 89.0% line (the 8 missed lines remain the
-`System.exit(2)`/exact-arity paths exercised only by uninstrumented
-subprocesses; the new demo lines are all covered in-process).
 
 ### After Activity 11 (second external-review fixes)
 

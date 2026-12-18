@@ -28,7 +28,7 @@ From this directory:
 Compiles the production sources and the JUnit 6 test suite with the project
 JDK, verifies the pinned `lib/junit-platform-console-standalone-6.1.3.jar`
 against a pinned SHA-256 checksum (downloading it from Maven Central if
-missing), and executes 107 JUnit tests. Exits non-zero if compilation or any
+missing), and executes 108 JUnit tests. Exits non-zero if compilation or any
 test fails. The jar is not committed; `.gitignore` excludes it.
 
 Zero-dependency alternative (no downloads, plain `javac` only):
@@ -73,6 +73,12 @@ no eligible candidate leaving the seat vacant, blank-ID rejection, and
 re-enrolment after a successful drop — printing a snapshot after each
 state-changing step. All ten documented outcomes appear in the output.
 
+Capacity 2 is a deliberate demo choice for a compact walkthrough — not a
+design assumption. Capacity is an immutable offering attribute set at
+construction (not a configurable policy); the service enforces generic
+capacity management for any positive value (suite-tested at 1, 2, 3, 5, and
+30). Eligibility and FIFO ordering remain fixed policies.
+
 The CLI can also be run directly after compiling:
 
 ```sh
@@ -116,7 +122,7 @@ PLAN.md                approved implementation plan
 
 ## Verification
 
-- `./scripts/test.sh` — 107/107 JUnit tests pass.
+- `./scripts/test.sh` — 108/108 JUnit tests pass.
 - `./scripts/acceptance.sh` — 21/21 acceptance checks pass.
 - `./scripts/coverage.sh` — 96.1% line / 97.0% branch coverage.
 - `./scripts/demo.sh` — scripted end-to-end demonstration covering all ten
