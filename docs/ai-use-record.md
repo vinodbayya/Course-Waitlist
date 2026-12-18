@@ -465,9 +465,107 @@ of the production changes performed before committing.
 
 ---
 
+## Activity 12 — Demo-coverage enhancement (all ten outcomes in the CLI demo)
+
+**Type:** a demonstration-coverage enhancement, **not a production defect
+correction**. All six behaviors added to the demo already had unit and
+acceptance coverage — they were *undemonstrated in the manual CLI
+demonstration*, not missing from the implementation. No production logic
+changed in this activity (`EnrollmentService`, `EnrollmentSnapshot`, and the
+registry are untouched; only `RegistrationCli.runDemo` and its helpers).
+
+**Trigger:** the user reviewed a proposed demo extension against the actual
+`RegistrationCli`, `EnrollmentService`, registry, and tests, and approved it
+**with four adjustments**, all of which were adopted:
+
+1. **Removed an unnecessary operation** the proposal contained: revoking
+   EVA's prerequisite after she had already cancelled her queue entry would
+   mutate nothing observable — noise pretending to be a scenario.
+2. **Fixed the exact 14-step execution order** (fill → duplicate → promote →
+   repeated drop → duplicate queue join → mid-queue cancel → ineligible
+   request → eligibility lapse → promote-next → vacant seat → ineligible
+   again → blank ID → re-enrolment).
+3. **Required two explicit prints**: `availableSeats -> 1` (because
+   `EnrollmentSnapshot.toString()` does not include `availableSeats()`) and
+   an intermediate state line after the mid-queue cancellation showing
+   `waitlistedLearners=[DAN, FRANK]` — making the output self-explanatory.
+4. **Required scenario-specific assertions** (exact strings such as
+   `enroll DAN   -> ALREADY_WAITLISTED`), not bare-word checks like "the word
+   `WAITLISTED` appears somewhere".
+
+Wording correction also adopted: these are **six previously *undemonstrated*
+CLI scenarios**, not "missing" ones.
+
+**What the demo now shows (all 10 outcomes):** `ENROLLED`, `WAITLISTED`,
+`ALREADY_ENROLLED`, `ALREADY_WAITLISTED`, `PREREQUISITE_NOT_MET`, `DROPPED`,
+`DROPPED_AND_PROMOTED` (twice — plain FIFO, then ineligible-head-skipped),
+`WAITLIST_CANCELLED`, `NOT_ENROLLED`, `INVALID_REQUEST`, plus the policies:
+eligibility checked before capacity (ineligible learner never queued),
+eligibility revalidated at promotion (ineligible head removed permanently →
+next eligible promoted in FIFO order — the design-spec §3 worked example),
+seat stays vacant when nobody eligible remains, blank-ID rejection without
+mutation, and re-enrolment after a successful drop taking the vacant seat.
+
+**Deliberately excluded from the demo** (documented, all covered by tests):
+concurrency (nondeterministic output has no place in a scripted
+demonstration), registry-failure/self-heal/partial-walk (requires injected
+exceptions; presented verbally and backed by tests), and the vacuous-truth
+empty-requirement offering (would need a second offering instance).
+
+**Verification (executed on Corretto 25.0.5.1, measured — not assumed):**
+`./scripts/demo.sh` output compared line by line against the user's approved
+14-step table (every intermediate state matched: queue `[DAN, FRANK]` after
+the mid-queue cancel, `[CARA, FRANK]` after the ineligible-head promotion,
+`availableSeats -> 1` after the vacancy, final `enrolledLearners=[FRANK,
+CARA]`); **107/107 JUnit** (the seven original demo assertions kept, ten
+added; final-state pin updated), **21/21 acceptance** (seven scenario checks
+added to `cliDemoSmoke`), coverage **measured at 95.8% → 96.1% line / 97.0%
+branch** (the new in-process demo lines are instrumented; `RegistrationCli`
+85.5% → 89.0% — the 8 still-missed lines remain the subprocess-only
+`System.exit(2)`/arity paths), `bash -n` clean, `git diff --check` clean,
+manual diff review performed.
+
+**No pre-fix probe applies to this activity** — there was no defect to detect;
+a probe would be theater. Activities 10 and 11's "demo unchanged" statements
+remain historically true for those cycles.
+
+---
+
 ## Verification evidence
 
-### Current: after Activity 11 (second external-review fixes)
+### Current: after Activity 12 (demo-coverage enhancement)
+
+Executed with Corretto 25.0.5.1 LTS; all runs green:
+
+| Command | Result |
+|---|---|
+| `./scripts/test.sh` | **107/107 JUnit tests** (count unchanged; 10 demo assertions added, final-state pin updated), checksum OK (6.1.3), `-Xlint:all -Werror` clean on main *and* test sources |
+| `./scripts/acceptance.sh` | **21/21 acceptance checks** (7 scenario-specific checks added to `cliDemoSmoke`) |
+| `./scripts/demo.sh` | extended to the approved 14-step scenario — **all 10 outcomes** in the output, verified line by line against the approved table |
+| `./scripts/coverage.sh` | JaCoCo 0.8.16, checksum OK, `--fail-if-no-tests` — **measured 96.1% line / 97.0% branch** (up from 95.8/97.0) |
+| `bash -n scripts/*.sh` | clean |
+| pre-fix probe | **not applicable** — Activity 12 is a demonstration enhancement, not a defect fix |
+
+Coverage progression (JaCoCo, line / branch):
+
+| Stage | Line | Branch |
+|---|---|---|
+| Baseline (before coverage work) | 59.1% | 60.3% |
+| After Activity 6 (coverage increase) | 94.6% | 93.3% |
+| After Activity 9 (review fixes) | 94.9% | 96.3% |
+| After Activity 10 (first external-review fixes) | 95.5% | 96.8% |
+| After Activity 11 (second external-review fixes) | 95.8% | 97.0% |
+| **After Activity 12 (demo-coverage enhancement)** | **96.1%** | **97.0%** |
+
+Per-class after Activity 12: registry 100%, `CourseOffering` 100%,
+`EnrollmentResult` 100%, `EnrollmentSnapshot` 100%, `EnrollmentOutcome` 100%,
+CLI command enum 100%, `EnrollmentService` 96.7% line (the 2 missed lines
+remain the documented defense-in-depth capacity-restore guard),
+`RegistrationCli` 89.0% line (the 8 missed lines remain the
+`System.exit(2)`/exact-arity paths exercised only by uninstrumented
+subprocesses; the new demo lines are all covered in-process).
+
+### After Activity 11 (second external-review fixes)
 
 Executed with Corretto 25.0.5.1 LTS; all runs green:
 
@@ -718,7 +816,12 @@ external independent reviews of the delivered archive** then followed
 (read-only, outside this session: Activity 10 — two P1s plus smaller items;
 Activity 11 — two P2s plus hardening items after confirming the P1s fixed),
 each re-running the suites itself (on JDK 21, explicitly not replacing our
-JDK-25 script runs) and all findings confirmed and fixed. These reduce (but
-do not eliminate) same-conversation bias: the reviews share the same
-underlying model family as the implementer. **No separate human reviewer
-has reviewed this artifact.**
+JDK-25 script runs) and all findings confirmed and fixed. An **external
+review of the proposed demo extension** (Activity 12) approved it with four
+adjustments — one unnecessary operation removed, an exact execution order
+fixed, two explicit prints required, and scenario-specific assertions
+required — all adopted; it verified the proposal against the actual code and
+correctly noted the demo change had not yet been implemented at review time.
+These reduce (but do not eliminate) same-conversation bias: the reviews
+share the same underlying model family as the implementer. **No separate
+human reviewer has reviewed this artifact.**

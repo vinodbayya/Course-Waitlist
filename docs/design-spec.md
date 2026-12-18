@@ -17,6 +17,11 @@ one `CourseOffering` for the lifetime of the instance.
 
 The boundary is an application service, not a registration product. The CLI
 (`RegistrationCli`) is a thin demonstration front end; no HTTP endpoints exist.
+Its `demo` scenario walks all ten outcomes and the key policies end to end —
+FIFO promotion, duplicate idempotency, mid-queue cancellation, an eligibility
+lapse that removes an ineligible queue head and promotes the next eligible
+learner, a vacant seat that stays vacant for ineligible requesters, blank-ID
+rejection, and re-enrolment after a drop.
 
 ## 2. Data and prerequisite design
 

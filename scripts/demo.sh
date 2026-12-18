@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 # Compiles the production sources (JDK 25+ via scripts/common.sh) and runs the
-# CLI demonstration: two-seat offering, enroll two learners, queue a third and
-# fourth, drop one enrolled learner, observe FIFO promotion, then exercise
-# duplicate and cancellation paths.
+# CLI demonstration: two-seat offering, four learners queued in FIFO order,
+# duplicate enrollment and duplicate waitlist joins, FIFO promotion on drop,
+# mid-queue cancellation, an ineligible request, an eligibility lapse that
+# removes an ineligible queue head and promotes the next eligible learner, a
+# vacant seat nobody may take, blank-ID rejection, and re-enrolment after a
+# successful drop. Prints a snapshot after each state-changing step.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source scripts/common.sh

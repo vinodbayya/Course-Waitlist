@@ -49,7 +49,7 @@ concurrency checks and the failure-semantics checks.
 
 Runs the JUnit suite under a pinned, checksum-verified JaCoCo 0.8.16 agent and
 prints a per-class line/branch coverage summary (HTML report in
-`coverage/report.html`). Current result: **95.8% line / 97.0% branch**. The
+`coverage/report.html`). Current result: **96.1% line / 97.0% branch**. The
 uncovered remainder is the CLI's `System.exit(2)` argument-error paths (these
 *are* exercised by subprocess tests, but a child JVM is not instrumented by the
 parent's JaCoCo agent — including the exact-arity checks that only exit in a
@@ -64,9 +64,14 @@ service mid-lookup.
 ```
 
 Creates a two-seat offering (CS101-2026, prerequisite ALG101), enrolls two
-learners, queues a third and fourth, duplicates an enrollment, drops one
-enrolled learner (observing FIFO promotion), then exercises a repeated drop
-and a waitlist cancellation, printing state after each step.
+learners, queues four more in FIFO order, then walks the full policy set:
+duplicate enrollment and duplicate waitlist joins, FIFO promotion on drop,
+mid-queue cancellation (relative order preserved), an ineligible request
+rejected even while the offering is full, an eligibility lapse that removes
+the ineligible queue head and promotes the next eligible learner, a drop with
+no eligible candidate leaving the seat vacant, blank-ID rejection, and
+re-enrolment after a successful drop — printing a snapshot after each
+state-changing step. All ten documented outcomes appear in the output.
 
 The CLI can also be run directly after compiling:
 
@@ -113,8 +118,10 @@ PLAN.md                approved implementation plan
 
 - `./scripts/test.sh` — 107/107 JUnit tests pass.
 - `./scripts/acceptance.sh` — 21/21 acceptance checks pass.
-- `./scripts/coverage.sh` — 95.8% line / 97.0% branch coverage.
-- `./scripts/demo.sh` — scripted end-to-end demonstration.
+- `./scripts/coverage.sh` — 96.1% line / 97.0% branch coverage.
+- `./scripts/demo.sh` — scripted end-to-end demonstration covering all ten
+  outcomes (14 steps: FIFO promotion, duplicates, mid-queue cancellation,
+  eligibility lapse → skip-and-remove, vacant seat, re-enrolment).
 - All eight review-driven regression tests from the first cycle were executed
   against the pre-fix sources (commit `1762e9a`): **8/8 failed there**. The
   nine regression tests from the first external-review cycle were executed

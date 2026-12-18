@@ -132,6 +132,7 @@ Other precise definitions:
 9. Triage + fix cycle — accepted findings fixed with regression tests; 8/8 regression tests proven to fail against pre-fix sources.
 10. External independent code review (outside this session, read-only) — F-01…F-08 + packaging; triage, fixes, 9/9 regression tests proven to fail against the pre-fix sources.
 11. Second external deep code review (read-only, broader scope) — F-01…F-05 + hardening; 5/5 defect-detecting tests proven to fail against pre-fix sources, F-05 contract test pinned by design.
+12. Demo-coverage enhancement (user reviewed the proposed extension against the actual code; approved with four adjustments, all adopted) — demo now walks all 10 outcomes and six previously *undemonstrated* CLI scenarios; demonstration enhancement, not a defect fix; no pre-fix probe applies.
 
 No secrets in prompts. No claim of "AI wrote it" for code written independently, or vice versa.
 
@@ -143,12 +144,13 @@ No secrets in prompts. No claim of "AI wrote it" for code written independently,
 | 2 | Models, registry, service, outcomes, snapshot, CLI | done |
 | 3 | Record AI activities in `docs/ai-use-record.md` | done |
 | 4 | Tests; run both suites green | done — 21 acceptance checks, 107 JUnit tests |
-| 5 | CLI demo run, capture output | done |
+| 5 | CLI demo run, capture output | done — extended in phase 11 to all 10 outcomes |
 | 6 | design-spec, ai-use-record, limitations, README | done |
-| 7 | Coverage measurement + increase (JaCoCo) | done — 59.1% → 95.8% line |
+| 7 | Coverage measurement + increase (JaCoCo) | done — 59.1% → 96.1% line |
 | 8 | Independent + adversarial review, triage, fixes | done — P1/P2/P3 findings fixed, both suites green |
 | 9 | External review F-01…F-08 triage + fixes | done — full drain, atomic registry snapshots, arity/timeout/validation hardening, 9/9 probe failures, both suites green |
 | 10 | Second external review F-01…F-05 + hardening | done — normalization parity, bounded concurrency helper, snapshot invariants, doc contracts, 5/5 probe failures, both suites green |
+| 11 | Demo-coverage enhancement (user-reviewed proposal) | done — 14-step scenario, 10/10 outcomes, 7 new acceptance checks, measured 96.1% line / 97.0% branch, both suites green |
 
 ## Out of scope
 

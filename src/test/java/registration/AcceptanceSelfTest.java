@@ -322,6 +322,19 @@ public final class AcceptanceSelfTest {
         assertTrue(out.contains("DROPPED_AND_PROMOTED(CARA)"), "demo shows promotion");
         assertTrue(out.contains("WAITLIST_CANCELLED"), "demo shows cancellation");
         assertTrue(out.contains("final state"), "demo runs to completion");
+        // Scenario-specific checks (Activity 12): exact strings, not bare words.
+        assertTrue(out.contains("enroll DAN   -> ALREADY_WAITLISTED"),
+                "demo shows duplicate waitlist request");
+        assertTrue(out.contains("waitlistedLearners=[DAN, FRANK]"),
+                "demo shows mid-queue cancellation preserving order");
+        assertTrue(out.contains("DROPPED_AND_PROMOTED(FRANK)"),
+                "demo shows ineligible head skipped and next eligible promoted");
+        assertTrue(out.contains("drop CARA    -> DROPPED"), "demo shows a drop with no promotion");
+        assertTrue(out.contains("availableSeats -> 1"), "demo shows the vacant seat");
+        assertTrue(out.contains("enroll \"   \" -> INVALID_REQUEST"),
+                "demo shows blank learner ID rejection");
+        assertTrue(out.contains("enroll CARA  -> ENROLLED"),
+                "demo shows re-enrolment after a successful drop");
     }
 
     private static void vacantSeatWhenNoneEligible() {

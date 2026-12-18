@@ -84,13 +84,32 @@ class RegistrationCliTest {
     void demoPrintsTheFullEnrollmentPromotionFlow() {
         String out = captureStdout(new String[] {"demo"});
 
+        // Original happy-path assertions (unchanged, all still present).
         assertTrue(out.contains("enroll CARA  -> WAITLISTED"), "waitlist path shown");
         assertTrue(out.contains("enroll ASHA  -> ALREADY_ENROLLED"), "duplicate path shown");
         assertTrue(out.contains("DROPPED_AND_PROMOTED(CARA)"), "FIFO promotion shown");
         assertTrue(out.contains("NOT_ENROLLED"), "repeated drop shown");
         assertTrue(out.contains("WAITLIST_CANCELLED"), "cancellation shown");
-        assertTrue(out.contains("enrolledLearners=[BEN, CARA]"), "final enrolled state");
+        assertTrue(out.contains("enrolledLearners=[BEN, CARA]"), "state after first promotion");
         assertTrue(out.contains("waitlistedLearners=[]"), "final queue state");
+
+        // Scenarios demonstrated since Activity 12 (demo-coverage enhancement).
+        assertTrue(out.contains("enroll FRANK -> WAITLISTED"), "queue filled to four");
+        assertTrue(out.contains("enroll DAN   -> ALREADY_WAITLISTED"),
+                "duplicate waitlist join is idempotent");
+        assertTrue(out.contains("waitlistedLearners=[DAN, FRANK]"),
+                "mid-queue cancellation keeps relative order");
+        assertTrue(out.contains("enroll ELI   -> PREREQUISITE_NOT_MET"),
+                "ineligible request rejected while full (and again over the open seat)");
+        assertTrue(out.contains("DROPPED_AND_PROMOTED(FRANK)"),
+                "ineligible head removed, next eligible learner promoted");
+        assertTrue(out.contains("drop CARA    -> DROPPED"), "no eligible candidate to promote");
+        assertTrue(out.contains("availableSeats -> 1"), "freed seat stays vacant");
+        assertTrue(out.contains("enroll \"   \" -> INVALID_REQUEST"), "blank learner ID rejected");
+        assertTrue(out.contains("enroll CARA  -> ENROLLED"), "re-enrolment after a successful drop");
+        assertTrue(out.contains("final state  -> EnrollmentSnapshot[offeringId=CS101-2026, "
+                        + "capacity=2, enrolledLearners=[FRANK, CARA], waitlistedLearners=[]]"),
+                "vacant seat reclaimed, final enrolled state");
     }
 
     @Test

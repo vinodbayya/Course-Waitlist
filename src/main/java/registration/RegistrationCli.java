@@ -76,35 +76,84 @@ public final class RegistrationCli {
     }
 
     private static void runDemo() {
-        System.out.println("== Demo: two-seat offering, waitlist, drop, FIFO promotion ==");
-        EnrollmentService service = newService();
+        System.out.println("== Demo: two-seat offering, waitlist, FIFO promotion, eligibility, cancellation ==");
+        // The demo owns the registry so it can change eligibility mid-scenario
+        // (a queued learner lapses) — EVA and FRANK also hold the prerequisite;
+        // ELI deliberately has no completion record.
+        InMemoryPrerequisiteRegistry registry = newRegistry();
+        registry.recordCompletion("EVA", PREREQUISITE);
+        registry.recordCompletion("FRANK", PREREQUISITE);
+        EnrollmentService service = new EnrollmentService(newOffering(), registry);
 
+        // 1-2. Fill both seats, then the queue in FIFO order.
         System.out.println("enroll ASHA  -> " + service.enroll("ASHA"));
         System.out.println("enroll BEN   -> " + service.enroll("BEN"));
         System.out.println("enroll CARA  -> " + service.enroll("CARA") + "   (offering full)");
         System.out.println("enroll DAN   -> " + service.enroll("DAN") + "   (queue: CARA, DAN)");
+        System.out.println("enroll EVA   -> " + service.enroll("EVA") + "   (queue: CARA, DAN, EVA)");
+        System.out.println("enroll FRANK -> " + service.enroll("FRANK") + "   (queue: CARA, DAN, EVA, FRANK)");
         System.out.println("state        -> " + service.snapshot());
 
+        // 3. A duplicate request for an active enrollment changes nothing.
         System.out.println("enroll ASHA  -> " + service.enroll("ASHA") + "   (duplicate, no change)");
         System.out.println("state        -> " + service.snapshot());
 
-        EnrollmentResult drop = service.drop("ASHA");
-        System.out.println("drop ASHA    -> " + drop + "   (CARA promoted, DAN keeps order)");
+        // 4. A drop frees one seat and promotes the head of the queue.
+        System.out.println("drop ASHA    -> " + service.drop("ASHA") + "   (CARA promoted, queue order kept)");
         System.out.println("state        -> " + service.snapshot());
 
+        // 5-6. Repeated drop and duplicate waitlist join are no-ops.
         System.out.println("drop ASHA    -> " + service.drop("ASHA") + "   (repeated drop, no change)");
-        System.out.println("drop DAN     -> " + service.drop("DAN") + "   (cancels waitlist entry)");
+        System.out.println("enroll DAN   -> " + service.enroll("DAN") + "   (duplicate queue join, no change)");
+
+        // 7. Cancelling a mid-queue entry keeps everyone else's relative order.
+        System.out.println("drop EVA     -> " + service.drop("EVA") + "   (mid-queue cancellation)");
+        System.out.println("state        -> " + service.snapshot());
+
+        // 8. Eligibility is checked before capacity: an ineligible learner is
+        // never queued, even while the offering is full.
+        System.out.println("enroll ELI   -> " + service.enroll("ELI") + "   (no completion, not queued)");
+
+        // 9. The registry changes under the queue: DAN lapses while queued.
+        registry.removeCompletion("DAN", PREREQUISITE);
+        System.out.println("registry     -> DAN's ALG101 completion revoked while queued");
+
+        // 10. Promotion revalidates eligibility: the ineligible head is
+        // removed permanently and the next eligible learner is promoted.
+        System.out.println("drop BEN     -> " + service.drop("BEN") + "   (DAN removed, FRANK promoted)");
+        System.out.println("state        -> " + service.snapshot());
+
+        // 11. With nobody eligible left, the seat stays vacant.
+        System.out.println("drop CARA    -> " + service.drop("CARA") + "   (queue empty)");
+        System.out.println("availableSeats -> " + service.snapshot().availableSeats());
+        System.out.println("state        -> " + service.snapshot());
+
+        // 12. The open seat is not handed to an ineligible learner.
+        System.out.println("enroll ELI   -> " + service.enroll("ELI") + "   (seat stays vacant)");
+
+        // 13. Blank learner IDs are rejected without mutating state.
+        System.out.println("enroll \"   \" -> " + service.enroll("   ") + "   (blank ID)");
+
+        // 14. A dropped learner may re-enroll and takes the vacant seat.
+        System.out.println("enroll CARA  -> " + service.enroll("CARA") + "   (re-enrolment after drop)");
         System.out.println("final state  -> " + service.snapshot());
     }
 
     private static EnrollmentService newService() {
+        return new EnrollmentService(newOffering(), newRegistry());
+    }
+
+    private static CourseOffering newOffering() {
+        return new CourseOffering(OFFERING_ID, DEMO_CAPACITY, java.util.Set.of(PREREQUISITE));
+    }
+
+    private static InMemoryPrerequisiteRegistry newRegistry() {
         InMemoryPrerequisiteRegistry registry = new InMemoryPrerequisiteRegistry();
         registry.recordCompletion("ASHA", PREREQUISITE);
         registry.recordCompletion("BEN", PREREQUISITE);
         registry.recordCompletion("CARA", PREREQUISITE);
         registry.recordCompletion("DAN", PREREQUISITE);
-        CourseOffering offering = new CourseOffering(OFFERING_ID, DEMO_CAPACITY, java.util.Set.of(PREREQUISITE));
-        return new EnrollmentService(offering, registry);
+        return registry;
     }
 
     private static void printUsage() {
