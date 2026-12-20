@@ -7,16 +7,85 @@ verified. No credentials, secrets, or sensitive data were included in any
 prompt.
 
 **Disclosure:** the production code, tests, and documentation in this package
-were written by an AI agent (OpenCode session) in this working directory. The
+were written by an AI agent — OpenCode CLI running MiMo-V2.6-Flash — in this
+working directory; the planning reviews and the independent external reviews
+came from ChatGPT (GPT-6) (see *AI Tools and Their Contributions* below). The
 candidate directed the work, approved the plan, supplied review feedback, and
 the executed test suites below are the verification evidence. AI output was
 not treated as verification on its own.
 
 ---
 
+## AI Tools and Their Contributions
+
+This submission used two AI tools with distinct, non-overlapping roles.
+
+### 1.1 ChatGPT (GPT-6) — planning review and independent review
+
+ChatGPT (GPT-6) reviewed the planning output and performed the independent
+reviews of the delivered work. Representative prompt topics:
+
+1. **Architecture review of the plan** — reproducible test setup with a
+   pinned, checksummed test dependency; precise eligibility-policy wording;
+   concurrency tests split into safety vs. FIFO verification; exact outcome
+   enums; state encapsulation with immutable snapshots (Activity 2).
+2. **Reference submission comparison** — what to borrow from a complete
+   reference submission for the same assessment, and what conflicted with the
+   agreed plan (Activity 3).
+3. **Java 25 migration review** — toolchain (`--release 25`, no preview,
+   `-Xlint:all -Werror`), `synchronized` under a documented sole-owner
+   condition, virtual threads in concurrency tests, JUnit version pinning
+   (Activity 5).
+4. **Independent review of the delivered work** — two full read-only rounds
+   against the submitted archive (Activities 10 and 11), plus the feedback
+   rounds on the demo extension, the capacity framing, and the vacancy
+   scenario (Activities 12, 13, 15).
+
+Representative decisions accepted from these reviews: the **skip-and-remove**
+promotion policy (an ineligible queue head is removed permanently and the next
+eligible learner is promoted); **retaining `PrerequisiteRegistry`** instead of
+a `Learner.updateLearner()` API; a **single promoted-learner ID on
+`EnrollmentResult`**, present exactly when the outcome is
+`DROPPED_AND_PROMOTED`; keeping the **CLI thin** (argument handling and demo
+only — no policy logic in the CLI); and **incorporating the reviewers'
+correctness issues together with regression tests** (every fixed finding
+landed with a test, and pre-fix probes were run where a defect was being
+detected).
+
+### 1.2 OpenCode CLI (MiMo-V2.6-Flash) — implementation
+
+The OpenCode CLI, running the MiMo-V2.6-Flash model, performed the
+implementation: project scaffolding, the domain model (`CourseOffering`,
+`EnrollmentResult`, `EnrollmentSnapshot`), `EnrollmentService` logic, the
+prerequisite registry, both test suites and runners, defect fixes from every
+triage cycle, the CLI demo, and all documentation (`PLAN.md`, `README.md`,
+`docs/design-spec.md`, `docs/limitations.md`, and this record). Planning was
+also produced in this tool (Activity 1) and then reviewed by ChatGPT.
+
+### 1.3 Attribution summary
+
+| Area | Tool |
+|---|---|
+| Planning and plan production | OpenCode CLI (MiMo-V2.6-Flash) |
+| Plan review: architecture, reference comparison, migration review | ChatGPT (GPT-6) |
+| Implementation, tests, defect fixes, demo, documentation | OpenCode CLI (MiMo-V2.6-Flash) |
+| Fresh-context read-only reviews of the implementation (Activities 7–8) | OpenCode CLI (MiMo-V2.6-Flash) subagents |
+| Independent review of the delivered archive, two rounds (Activities 10–11) | ChatGPT (GPT-6) |
+| External feedback: demo extension, capacity framing, vacancy scenario (Activities 12, 13, 15) | ChatGPT (GPT-6) |
+
+### 1.4 Transparency statement
+
+Both tools' outputs were treated as suggestions, not as verification: every
+adopted decision and every fixed finding was checked against the actual code,
+and verification rests on the executed test suites recorded below. No
+credentials, secrets, or sensitive data were included in any prompt.
+
+---
+
 ## Activity 1 — Task decomposition and design planning
 
-**Prompt (condensed from the assessment brief):** implement enrollment,
+**Prompt (OpenCode CLI / MiMo-V2.6-Flash; condensed from the assessment
+brief):** implement enrollment,
 dropping, and FIFO waitlist promotion for one course offering; a learner may
 enroll only once; when full, eligible learners join the waitlist; when a seat
 opens promote the earliest eligible learner; state prerequisite and waitlist
@@ -53,7 +122,8 @@ test plan.
 
 ## Activity 2 — Architecture review of the plan
 
-**Prompt:** the candidate submitted a detailed architecture review of the
+**Prompt (review produced in ChatGPT / GPT-6, submitted by the candidate):**
+the candidate submitted a detailed architecture review of the
 plan (reproducible test setup with a pinned + checksummed JUnit jar or a
 zero-dependency runner; precise eligibility-policy wording; immutable `Learner`
 record with `updateLearner()` under the same lock; concurrency tests split
@@ -85,7 +155,7 @@ resulting decisions recorded in `PLAN.md` (v3) and `docs/design-spec.md`.
 
 ## Activity 3 — Reference submission analysis
 
-**Prompt:** the candidate pasted a complete reference submission for the same
+**Prompt (ChatGPT / GPT-6; condensed):** the candidate pasted a complete reference submission for the same
 assessment (design spec, AI-use record, limitations, verification record) with
 the instruction: "let me know do these add more context or not."
 
@@ -116,7 +186,7 @@ runner strategy), then asked the candidate to decide.
 
 ## Activity 4 — Implementation and test-case generation
 
-**Prompt:** "save this into a file & continue with project" — implement
+**Prompt (OpenCode CLI / MiMo-V2.6-Flash):** "save this into a file & continue with project" — implement
 `PLAN.md` v3 in full: production sources, both test suites, both runners, the
 CLI demo, and the documentation set.
 
@@ -149,7 +219,8 @@ the suites.
 
 ## Activity 5 — Java 25 LTS migration
 
-**Prompt:** the candidate forwarded a migration review instructing: JDK 25
+**Prompt (migration review produced in ChatGPT / GPT-6, forwarded by the
+candidate):** the candidate forwarded a migration review instructing: JDK 25
 LTS with `--release 25`, no preview features, `-Xlint:all -Werror`; move Java
 resolution into a shared `scripts/common.sh` with a `JAVA_HOME` fallback for
 Linux reviewers instead of duplicating it across scripts; replace
@@ -194,7 +265,7 @@ JUnit 6.1.3 — outputs below.
 
 ## Activity 6 — Test coverage increase
 
-**Prompt:** "increase test coverage."
+**Prompt (OpenCode CLI / MiMo-V2.6-Flash):** "increase test coverage."
 
 **AI response summary:**
 - Added `scripts/coverage.sh` (pinned JaCoCo 0.8.16 agent + CLI, SHA-256
@@ -243,7 +314,8 @@ coverage re-measured (evidence below).
 **Setup:** to avoid the implementing conversation reviewing its own
 decisions, the review was delegated to a **fresh-context subagent with no
 memory of the implementation**, instructed to work read-only (no file
-modifications, no commits). The prompt was the full review brief: act as an
+modifications, no commits). The prompt (**OpenCode CLI / MiMo-V2.6-Flash
+fresh-context subagent**) was the full review brief: act as an
 independent Senior/Staff Java Engineer; review areas A–G (business
 correctness, state invariants, concurrency, domain/API design, automated
 testing, Java 25 quality, build & reproducibility); output a P0–P3 findings
@@ -276,7 +348,8 @@ AC26 uncovered).
 
 ## Activity 8 — Adversarial test-scenario review (fresh context)
 
-**Setup:** a second fresh-context, read-only subagent asked to think as an
+**Setup (prompt to an OpenCode CLI / MiMo-V2.6-Flash fresh-context
+subagent):** a second fresh-context, read-only subagent asked to think as an
 adversarial QA engineer — not code quality, but *"how could this break, and
 what test would expose it"* across eleven scenarios (eligibility change before
 promotion, repeated drops, capacity races, duplicate requests, cancellation
@@ -319,10 +392,16 @@ invented bugs.
 
 ## Activity 9 — Triage and fix cycle
 
-**Triage decisions (user):** fix **everything** in the unified findings
-table; fix the F2 queue-jump by **promote-first in `enroll`**; keep the
+**Prompt (OpenCode CLI / MiMo-V2.6-Flash, condensed):** the candidate's
+triage of the unified findings table — fix **everything** in the table; fix
+the F2 queue-jump by **promote-first in `enroll`**; keep the
 one-*active*-membership reading of "enroll only once" and defend it (F13: no
 code change).
+
+**AI response summary / disposition:** every finding below was **accepted and
+applied** as the smallest change plus a regression test each; F13 was **kept
+without a code change** — a deliberate, documented interpretation, not an
+oversight.
 
 **Fixes applied (smallest change + regression test each):**
 
@@ -360,8 +439,9 @@ is the concrete example of a test catching a defect in reviewed code).
 
 ## Activity 10 — External independent code review (F-01…F-08) and fix cycle
 
-**Setup:** an independent reviewer — working read-only outside this session,
-against the submitted archive (source, tests, scripts, docs, git state) —
+**Setup (review produced in ChatGPT / GPT-6):** an independent reviewer —
+working read-only outside this session, against the submitted archive
+(source, tests, scripts, docs, git state) —
 produced a PASS WITH ISSUES verdict with eight findings plus a packaging
 observation. Unlike Activities 7–8, this review was *not* run as a subagent
 of this session: it examined the artifact as delivered, including re-running
@@ -376,10 +456,14 @@ code and its comment said "drain eligible heads" (plural) while the helper
 returned after the *first* promotion, and the design-spec overstated the same
 behavior. The external review caught a claim that did not match the code.
 
-**User decisions:** fix **all** findings F-01…F-08; F-01 result reporting =
-**first-promoted + documented** (no list-valued API); **no packaging script**
-(clean submission zip to be built manually at submission time from tracked
-files only).
+**Prompt (OpenCode CLI / MiMo-V2.6-Flash):** apply the candidate's triage —
+fix **all** findings F-01…F-08; F-01 result reporting = **first-promoted +
+documented** (no list-valued API); **no packaging script** (clean submission
+zip to be built manually at submission time from tracked files only).
+
+**AI response summary:** all eight findings fixed, each with a regression test
+(table below); the packaging item was recorded as a user decision and no
+script was added.
 
 **Findings and dispositions (all fixed):**
 
@@ -409,8 +493,9 @@ review of the production changes performed before committing.
 
 ## Activity 11 — Second external deep code review (F-01…F-05) and fix cycle
 
-**Setup:** a second independent read-only review of the delivered archive
-(18 Dec 2026), broader in scope than the first: production code, tests,
+**Setup (review produced in ChatGPT / GPT-6):** a second independent
+read-only review of the delivered archive (18 Dec 2026), broader in scope
+than the first: production code, tests,
 concurrency, complexity, memory, SOLID, duplication/dead code, CLI, scripts,
 docs, dependency checks, reproducibility. Verdict **PASS WITH ISSUES** — it
 explicitly confirmed that the two P1s from the previous review were fixed,
@@ -420,12 +505,18 @@ matched all pinned checksums, `bash -n`, `jdeps` (java.base only), and a
 20-run concurrency batch — corroboration of the recorded numbers, not a
 replacement for our JDK-25 script runs (which it explicitly said so itself).
 
-**User decisions:** fix **all seven** required items (F-01…F-05 plus
-`--fail-if-no-tests` and README/limitations wording); optional cleanups =
-**safe subset only** (atomic JAR download + `offeringId` trim→strip); keep
+**Prompt (OpenCode CLI / MiMo-V2.6-Flash):** apply the candidate's triage —
+fix **all seven** required items (F-01…F-05 plus `--fail-if-no-tests` and
+README/limitations wording); optional cleanups = **safe subset only** (atomic
+JAR download + `offeringId` trim→strip); keep
 `EnrollmentSnapshot.toString()` as the pinned CLI output contract; skip the
 shared-normalization utility and the empty-registry-entry cleanup (both on
 the reviewer's own advice).
+
+**AI response summary / disposition:** the seven required items **fixed**, the
+safe subset **applied**, two optional cleanups **skipped** on the reviewer's
+own advice, the `toString()` override **kept deliberately** (full dispositions
+in the table below).
 
 **Candid notes:** (a) the F-05 test *pins* existing behavior rather than
 detecting a defect — the probe below shows it passing against pre-fix code,
@@ -474,9 +565,11 @@ demonstration*, not missing from the implementation. No production logic
 changed in this activity (`EnrollmentService`, `EnrollmentSnapshot`, and the
 registry are untouched; only `RegistrationCli.runDemo` and its helpers).
 
-**Trigger:** the user reviewed a proposed demo extension against the actual
-`RegistrationCli`, `EnrollmentService`, registry, and tests, and approved it
-**with four adjustments**, all of which were adopted:
+**Trigger (proposal drafted in OpenCode CLI / MiMo-V2.6-Flash; review
+feedback from ChatGPT / GPT-6, relayed by the candidate):** the user reviewed
+a proposed demo extension against the actual `RegistrationCli`,
+`EnrollmentService`, registry, and tests, and approved it **with four
+adjustments**, all of which were adopted:
 
 1. **Removed an unnecessary operation** the proposal contained: revoking
    EVA's prerequisite after she had already cancelled her queue entry would
@@ -537,9 +630,10 @@ remain historically true for those cycles.
 the demo's use of capacity 2. **No production code changed** (`src/main`
 untouched).
 
-**Trigger:** external review noted the demo uses a capacity-2 offering and
-recommended pinning that the implementation is not accidentally dependent on
-that size — "the business rule is generic capacity management, not a
+**Trigger (feedback from ChatGPT / GPT-6 external review; implemented in
+OpenCode CLI / MiMo-V2.6-Flash):** external review noted the demo uses a
+capacity-2 offering and recommended pinning that the implementation is not
+accidentally dependent on that size — "the business rule is generic capacity management, not a
 two-seat registration system" — via a capacity-boundary test (e.g. capacity
 1 and 5) plus a clarifying statement.
 
@@ -596,8 +690,10 @@ same framing as Activity 12. Both added behaviors were already unit-tested
 they were *undemonstrated in the manual CLI demo*. The production change is
 two appended `println` statements in `RegistrationCli.runDemo`.
 
-**Trigger:** asked what else the demo could cover after Activity 12. An
-inventory of candidates was taken against the actual code and triaged:
+**Prompt (OpenCode CLI / MiMo-V2.6-Flash, condensed):** asked what else the
+demo could cover after Activity 12. **AI response summary:** an inventory of
+candidates was taken against the actual code and triaged — two added, five
+rejected (dispositions in the table):
 
 | Candidate | Disposition |
 |---|---|
@@ -643,8 +739,9 @@ same framing as Activities 12 and 14. The behavior was already unit-tested
 manual CLI demo*. The production change is appended output in
 `RegistrationCli.runDemo`.
 
-**Trigger:** external review against the Activity-14 state recommended
-**exactly one** further addition — "add only the vacant-seat scenario… your
+**Trigger (recommendation from ChatGPT / GPT-6 external review; implemented
+in OpenCode CLI / MiMo-V2.6-Flash):** external review against the
+Activity-14 state recommended **exactly one** further addition — "add only the vacant-seat scenario… your
 demo will then illustrate both possible promotion outcomes" — and explicitly
 resisted further expansion (all other candidates → tests/JShell only). The
 distinction the reviewer drew was verified against `promoteFromWaitlist()`
@@ -1073,6 +1170,10 @@ added) and the final vacancy scenario (Activity 15 — "add only this," other
 candidates explicitly rejected as tests/JShell material). Each recommendation
 was verified against the code before adoption, and rejections are recorded
 with reasons rather than silently dropped.
-These reduce (but do not eliminate) same-conversation bias: the reviews
-share the same underlying model family as the implementer. **No separate
-human reviewer has reviewed this artifact.**
+These reduce (but do not eliminate) same-conversation bias. The plan reviews
+and every external archive review (Activities 2, 3, 5, 10–13, 15) came from
+**ChatGPT (GPT-6)** — a different provider and model family from the
+implementer, **OpenCode CLI (MiMo-V2.6-Flash)** — while the fresh-context
+subagent reviews (Activities 7 and 8) ran on the implementer's own model and
+therefore share its biases. **No separate human reviewer has reviewed this
+artifact.**
